@@ -703,9 +703,24 @@ export function AdminModal({
     setError('');
     setNotice('');
     setTariffModal({ mode, item });
-    setTfWorkspaceType(item?.workspaceType ?? 'DESK');
-    setTfBookingType(item?.bookingType ?? 'HOURLY');
-    setTfPrice(item ? String(item.price) : '150');
+    if (item) {
+      setTfWorkspaceType(item.workspaceType);
+      setTfBookingType(item.bookingType);
+      setTfPrice(String(item.price));
+      return;
+    }
+    const allAllowed: Array<{ ws: WorkspaceType; bt: BookingType; defaultPrice: string }> = [
+      { ws: 'DESK', bt: 'HOURLY', defaultPrice: '150' },
+      { ws: 'DESK', bt: 'DAILY', defaultPrice: '500' },
+      { ws: 'DESK', bt: 'SUBSCRIPTION', defaultPrice: '3500' },
+      { ws: 'MEETING_ROOM', bt: 'HOURLY', defaultPrice: '200' },
+    ];
+    const free = allAllowed.find(
+      opt => !tariffs.some(t => t.workspaceType === opt.ws && t.bookingType === opt.bt),
+    );
+    setTfWorkspaceType(free?.ws ?? 'DESK');
+    setTfBookingType(free?.bt ?? 'HOURLY');
+    setTfPrice(free?.defaultPrice ?? '150');
   }
   async function handleTariffSubmit(e: FormEvent) {
     e.preventDefault();
@@ -1874,66 +1889,79 @@ export function AdminModal({
         </Modal>
       )}
 
-      {/* Вкладена модалка: Створити / Редагувати тариф */}
-      {tariffModal && (
-        <Modal
-          title={tariffModal.mode === 'edit' ? 'Редагувати тариф' : 'Створити тариф'}
-          onClose={() => !busy && setTariffModal(null)}
-        >
-          {error && <Alert>{error}</Alert>}
-          <form className="form" onSubmit={handleTariffSubmit}>
-            <label>
-              Категорія (бейдж)
-              <select
-                value={tfWorkspaceType}
-                disabled={busy}
-                onChange={e => {
-                  const nextType = e.target.value as WorkspaceType;
-                  setTfWorkspaceType(nextType);
-                  if (nextType === 'MEETING_ROOM') setTfBookingType('HOURLY');
-                }}
-              >
-                <option value="DESK">Робоче місце</option>
-                <option value="MEETING_ROOM">Окрема кімната</option>
-              </select>
-            </label>
-            <div className="form-row">
+            {/* Вкладена модалка: Створити / Редагувати тариф */}
+      {tariffModal && (() => {
+        const isDuplicate = tariffs.some(
+          t =>
+            t.workspaceType === tfWorkspaceType &&
+            t.bookingType === tfBookingType &&
+            (tariffModal.mode === 'create' || t.id !== tariffModal.item?.id),
+        );
+        return (
+          <Modal
+            title={tariffModal.mode === 'edit' ? 'Редагувати тариф' : 'Створити тариф'}
+            onClose={() => !busy && setTariffModal(null)}
+          >
+            {error && <Alert>{error}</Alert>}
+            {isDuplicate && (
+              <Alert>
+                Тариф для цієї категорії та одиниці часу вже існує. Відредагуйте існуючий тариф або видаліть його перед створенням нового.
+              </Alert>
+            )}
+            <form className="form" onSubmit={handleTariffSubmit}>
               <label>
-                Вартість (грн)
-                <input
-                  type="number"
-                  min={0}
-                  step="1"
-                  value={tfPrice}
-                  required
-                  disabled={busy}
-                  onChange={e => setTfPrice(e.target.value)}
-                />
-              </label>
-              <label>
-                Одиниця (година/день/місяць)
+                Категорія (бейдж)
                 <select
-                  value={tfBookingType}
-                  disabled={busy || tfWorkspaceType === 'MEETING_ROOM'}
-                  onChange={e => setTfBookingType(e.target.value as BookingType)}
+                  value={tfWorkspaceType}
+                  disabled={busy}
+                  onChange={e => {
+                    const nextType = e.target.value as WorkspaceType;
+                    setTfWorkspaceType(nextType);
+                    if (nextType === 'MEETING_ROOM') setTfBookingType('HOURLY');
+                  }}
                 >
-                  <option value="HOURLY">година</option>
-                  <option value="DAILY">день</option>
-                  <option value="SUBSCRIPTION">місяць</option>
+                  <option value="DESK">Робоче місце</option>
+                  <option value="MEETING_ROOM">Окрема кімната</option>
                 </select>
               </label>
-            </div>
-            <div className="actions align-right">
-              <button type="button" className="btn outline small" disabled={busy} onClick={() => setTariffModal(null)}>
-                Скасувати
-              </button>
-              <button type="submit" className="btn small" disabled={busy}>
-                {busy ? 'Збереження…' : tariffModal.mode === 'edit' ? 'Зберегти' : 'Додати +'}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
+              <div className="form-row">
+                <label>
+                  Вартість (грн)
+                  <input
+                    type="number"
+                    min={0}
+                    step="1"
+                    value={tfPrice}
+                    required
+                    disabled={busy}
+                    onChange={e => setTfPrice(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Одиниця (година/день/місяць)
+                  <select
+                    value={tfBookingType}
+                    disabled={busy || tfWorkspaceType === 'MEETING_ROOM'}
+                    onChange={e => setTfBookingType(e.target.value as BookingType)}
+                  >
+                    <option value="HOURLY">година</option>
+                    <option value="DAILY">день</option>
+                    <option value="SUBSCRIPTION">місяць</option>
+                  </select>
+                </label>
+              </div>
+              <div className="actions align-right">
+                <button type="button" className="btn outline small" disabled={busy} onClick={() => setTariffModal(null)}>
+                  Скасувати
+                </button>
+                <button type="submit" className="btn small" disabled={busy || isDuplicate}>
+                  {busy ? 'Збереження…' : tariffModal.mode === 'edit' ? 'Зберегти' : 'Додати +'}
+                </button>
+              </div>
+            </form>
+          </Modal>
+        );
+      })()}
     </Modal>
   );
 }
