@@ -142,7 +142,7 @@ export function AdminModal({
   const [tariffs, setTariffs] = useState<Tariff[]>([]);
 
   const [page, setPage] = useState(0);
-    type SortDir = 'asc' | 'desc';
+  type SortDir = 'asc' | 'desc';
   const [bookingSort, setBookingSort] = useState<{ key: 'date' | 'amount'; dir: SortDir } | null>(null);
   const [subSort, setSubSort] = useState<{ key: 'endDate'; dir: SortDir } | null>(null);
   const [paymentSort, setPaymentSort] = useState<{ key: 'date' | 'amount'; dir: SortDir } | null>(null);
@@ -342,7 +342,7 @@ export function AdminModal({
     }
     return map;
   }, [tariffs]);
-    const filteredBookings = useMemo(() => {
+  const filteredBookings = useMemo(() => {
     const list = bookings.filter(booking => {
       const displayStatus = bookingDisplayStatus(booking, now);
       const payStatus = bookingPayments.get(booking.id)?.status ?? booking.paymentStatus;
@@ -372,7 +372,7 @@ export function AdminModal({
     });
   }, [bookings, bookingPayments, bookingStatusFilter, bookingPaymentFilter, bookingSort, now]);
 
-    const filteredSubscriptions = useMemo(() => {
+  const filteredSubscriptions = useMemo(() => {
     const list = subscriptions.filter(sub => {
       const payStatus = subscriptionPayments.get(sub.id)?.status ?? sub.paymentStatus;
       if (subStatusFilter === 'CURRENT') {
@@ -487,7 +487,7 @@ export function AdminModal({
     };
   }, [payments, paymentMonthFilter, todayIso, bookingsById, subscriptionsById]);
 
-    const filteredPayments = useMemo(() => {
+  const filteredPayments = useMemo(() => {
     const list = paymentsInMonth.filter(p => {
       if (paymentFilter === 'ACTION_REQUIRED') {
         const booking = p.bookingId ? bookingsById.get(p.bookingId) : undefined;
@@ -1084,7 +1084,7 @@ export function AdminModal({
         visibleBookings.length ? (
           <div className="table-scroll">
             <table>
-                            <thead>
+              <thead>
                 <tr>
                   <th aria-sort={bookingSort?.key === 'date' ? (bookingSort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
                     <button
@@ -1232,7 +1232,7 @@ export function AdminModal({
         visibleSubscriptions.length ? (
           <div className="table-scroll">
             <table>
-                            <thead>
+              <thead>
                 <tr>
                   <th>КЛІЄНТ</th>
                   <th>АБОНЕМЕНТ</th>
@@ -1380,7 +1380,7 @@ export function AdminModal({
         visiblePayments.length ? (
           <div className="table-scroll">
             <table>
-                            <thead>
+              <thead>
                 <tr>
                   <th aria-sort={paymentSort?.key === 'date' ? (paymentSort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
                     <button
@@ -1424,6 +1424,9 @@ export function AdminModal({
                     (booking && bookingDisplayStatus(booking, now) === 'CANCELLED') ||
                     (sub && sub.status === 'CANCELLED');
                   const canPay = payment.status === 'UNPAID' && !isCancelled;
+                  const isBookingCompleted = booking ? bookingDisplayStatus(booking, now) === 'COMPLETED' : false;
+                  const isSubFinished = sub ? (sub.status === 'EXPIRED' || sub.status === 'CANCELLED') : false;
+                  const canRefund = payment.status === 'PAID' && !isBookingCompleted && !isSubFinished;
 
                   return (
                     <tr key={payment.id}>
@@ -1447,7 +1450,7 @@ export function AdminModal({
                         </span>
                       </td>
                       <td>
-                        {payment.status === 'PAID' && (
+                        {payment.status === 'PAID' && canRefund && (
                           <button
                             type="button"
                             className="text-button danger"
@@ -1457,6 +1460,7 @@ export function AdminModal({
                             Оформити повернення
                           </button>
                         )}
+                        {payment.status === 'PAID' && !canRefund && <span className="muted">—</span>}
                         {payment.status === 'REFUND_PENDING' && (
                           <button
                             type="button"
