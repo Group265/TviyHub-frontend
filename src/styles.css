@@ -697,17 +697,18 @@ html, body {
   .badges {
     width: 100%;
     max-width: 100%;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+    gap: 8px !important;
   }
 
   .badges > span {
     max-width: 100%;
-    white-space: normal;
+    white-space: normal !important;
     text-align: center;
     line-height: 1.3;
   }
+
 
   .pricing-grid {
     grid-template-columns: 1fr;
