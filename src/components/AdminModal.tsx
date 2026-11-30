@@ -128,7 +128,14 @@ function tariffMeta(tariff: Tariff) {
 function confirmationText(action: Action): string {
   if (action.type === 'cancelSubscription') return `Скасувати абонемент №${action.subscription.id}?`;
   if (action.type === 'cancel') return `Скасувати бронювання №${action.booking.id}?`;
-  if (action.type === 'refund') return `Оформити повернення ${money(action.payment.amount)} за ${action.label}?`;
+  if (action.type === 'refund') {
+    const isStripe = action.payment.paymentMethod === 'STRIPE';
+    const suffix = isStripe
+      ? ' Кошти автоматично повернуться на картку клієнта через Stripe.'
+      : ' Повернення здійснюється готівкою або через термінал у хабі.';
+    return `Підтвердити повернення ${money(action.payment.amount)} за ${action.label}?${suffix}`;
+  }
+
   if (action.type === 'payment') {
     const method = action.method === 'CASH' ? 'готівкою' : 'карткою';
     return `Підтвердити оплату ${money(action.payment.amount)} (${method}) за ${action.label}?`;
@@ -582,7 +589,11 @@ export function AdminModal({
         setNotice(`Оплату за ${confirm.label} підтверджено.`);
       } else if (confirm.type === 'refund') {
         await api.confirmRefund(confirm.payment.id);
-        setNotice(`Повернення коштів за ${confirm.label} оформлено.`);
+        setNotice(
+          confirm.payment.paymentMethod === 'STRIPE'
+            ? `Повернення коштів через Stripe за ${confirm.label} оформлено.`
+            : `Повернення коштів за ${confirm.label} оформлено.`,
+        );
       } else if (confirm.type === 'cancelSubscription') {
         await api.adminCancelSubscription(confirm.subscription.id);
         setNotice(`Абонемент №${confirm.subscription.id} скасовано.`);

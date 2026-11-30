@@ -42,6 +42,7 @@ const messages = new Map(Object.entries({
   'Cannot extend subscription: this desk already has standard hourly/daily bookings within the extension period.': 'Неможливо продовжити абонемент: на період продовження вже є погодинні або денні бронювання цього місця.',
   'You cannot block yourself': 'Ви не можете заблокувати власний обліковий запис.',
   'Malformed JSON request': 'Запит має некоректний формат. Повторіть дію.',
+  'Stripe refund failed': 'Не вдалося виконати повернення коштів через Stripe. Спробуйте ще раз або перевірте кабінет Stripe.',
 }));
 
 const bookingAvailabilityConflicts = new Set([
@@ -72,6 +73,7 @@ const messagePatterns: [RegExp, (...values: string[]) => string][] = [
   [/^Booking with ID (\d+) not found$/, id => `Бронювання №${id} не знайдено.`],
   [/^User not found(?:(?: with id)?: \d+)?$/, () => 'Користувача не знайдено.'],
   [/^Payment transaction not found with id: (\d+)$/, id => `Платіж №${id} не знайдено.`],
+  [/^Stripe refund failed(?:: .+)?$/, () => 'Не вдалося виконати повернення коштів через Stripe. Спробуйте ще раз або перевірте кабінет Stripe.'],
 ];
 
 const fieldLabels = new Map(Object.entries({
