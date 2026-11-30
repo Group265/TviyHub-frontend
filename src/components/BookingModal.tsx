@@ -47,15 +47,16 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
   const quoteKey = JSON.stringify([workspace?.id, type, date, start, hours]);
   const price = quote?.key === quoteKey ? quote.price : null;
   const available = quote?.key === quoteKey ? quote.available : null;
+  const monthlyTariff = tariffs.find(t => t.workspaceType === 'DESK' && t.bookingType === 'SUBSCRIPTION');
   useEffect(() => {
     if (success) return;
     setQuote(null); setError('');
     if (!workspace || !payload || validation) { setChecking(false); return; }
     const controller = new AbortController(); setChecking(true);
-    if (type === 'SUBSCRIPTION') {
-      // There is no full-month availability or subscription quote endpoint.
-      // Existing backend uses a fixed 3500 UAH amount; do not trust the tariff table for it.
-      setQuote({ key: quoteKey, price: 3500, available: null }); setChecking(false); return () => controller.abort();
+        if (type === 'SUBSCRIPTION') {
+      setQuote({ key: quoteKey, price: monthlyTariff ? Number(monthlyTariff.price) : 3500, available: null });
+      setChecking(false);
+      return () => controller.abort();
     }
     Promise.all([api.price(payload, controller.signal), api.availability(date, type === 'DAILY' ? '09:00' : start, type === 'DAILY' ? '19:00' : endTime(start, hours), controller.signal)])
       .then(([amount, map]) => {
@@ -75,7 +76,7 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
       .catch(err => { if (!controller.signal.aborted) setError(errorMessage(err, 'Не вдалося перевірити доступність або вартість бронювання.')); })
       .finally(() => { if (!controller.signal.aborted) setChecking(false); });
     return () => controller.abort();
-  }, [payload, date, start, hours, type, validation, workspace?.id, quoteKey, retry, success]);
+  }, [payload, date, start, hours, type, validation, workspace?.id, quoteKey, retry, success, monthlyTariff?.price]);
   async function submit(e: FormEvent) {
     e.preventDefault();
     const currentValidation = bookingValidation(date, start, hours, type);
@@ -142,8 +143,7 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
     }
   }
   const canPayOnline = canOpenCheckout(payment, now);
-  const monthlyTariff = tariffs.find(t => t.workspaceType === 'DESK' && t.bookingType === 'SUBSCRIPTION');
-  return <Modal className="booking-modal" title={success && payment ? 'Оплата бронювання' : 'Бронювання місця'} onClose={() => { if (!busy) onClose(); }}>
+    return <Modal className="booking-modal" title={success && payment ? 'Оплата бронювання' : 'Бронювання місця'} onClose={() => { if (!busy) onClose(); }}>
     <p className="eyebrow">Оформлення бронювання · <span>за Київським часом</span></p>
     {success ? <>
       <Alert success>{success}</Alert>
