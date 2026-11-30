@@ -53,7 +53,7 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
     setQuote(null); setError('');
     if (!workspace || !payload || validation) { setChecking(false); return; }
     const controller = new AbortController(); setChecking(true);
-        if (type === 'SUBSCRIPTION') {
+    if (type === 'SUBSCRIPTION') {
       setQuote({ key: quoteKey, price: monthlyTariff ? Number(monthlyTariff.price) : 3500, available: null });
       setChecking(false);
       return () => controller.abort();
@@ -143,7 +143,7 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
     }
   }
   const canPayOnline = canOpenCheckout(payment, now);
-    return <Modal className="booking-modal" title={success && payment ? 'Оплата бронювання' : 'Бронювання місця'} onClose={() => { if (!busy) onClose(); }}>
+  return <Modal className="booking-modal" title={success && payment ? 'Оплата бронювання' : 'Бронювання місця'} onClose={() => { if (!busy) onClose(); }}>
     <p className="eyebrow">Оформлення бронювання · <span>за Київським часом</span></p>
     {success ? <>
       <Alert success>{success}</Alert>
@@ -178,7 +178,6 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
         <div className="form-row"><label>Ім’я<input value={user.name} readOnly /></label><label>Номер телефону<input value={user.phone || 'Не вказано'} readOnly /></label></div>
         {workspace?.type === 'MEETING_ROOM' && <p className="muted">Переговорна кімната доступна лише для погодинного бронювання.</p>}
         {type === 'SUBSCRIPTION' && <p className="muted">Один календарний місяць. Наявність місця на весь період перевіряється під час оформлення.</p>}
-        {monthlyTariff && type === 'SUBSCRIPTION' && monthlyTariff.price !== 3500 && <Alert>Вартість абонемента потребує уточнення в адміністратора.</Alert>}
         {validation && <Alert>{validation}{type === 'HOURLY' && <> <button type="button" disabled={busy} className="text-button" onClick={() => { const slot = nextBookingSlot(); setDate(slot.date); setStart(slot.start); setHours(1); }}>Обрати найближчий час</button></>}</Alert>}{error && <Alert>{error}</Alert>}
         {!workspace && <p className="muted" role="status">Оберіть місце зі списку, щоб перевірити наявність і вартість.</p>}
         {available === false && !error && <Alert>Місце недоступне у вибраний час. Оберіть інше місце, дату або час.</Alert>}
