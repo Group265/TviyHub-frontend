@@ -1446,10 +1446,6 @@ export function AdminModal({
                     (booking && bookingDisplayStatus(booking, now) === 'CANCELLED') ||
                     (sub && sub.status === 'CANCELLED');
                   const canPay = payment.status === 'UNPAID' && !isCancelled;
-                  const isBookingCompleted = booking ? bookingDisplayStatus(booking, now) === 'COMPLETED' : false;
-                  const isSubFinished = sub ? (sub.status === 'EXPIRED' || sub.status === 'CANCELLED') : false;
-                  const canRefund = payment.status === 'PAID' && !isBookingCompleted && !isSubFinished;
-
                   return (
                     <tr key={payment.id}>
                       <td className="nowrap">{dateLabel}</td>
@@ -1472,17 +1468,7 @@ export function AdminModal({
                         </span>
                       </td>
                       <td>
-                        {payment.status === 'PAID' && canRefund && (
-                          <button
-                            type="button"
-                            className="text-button danger"
-                            disabled={busy}
-                            onClick={() => ask({ type: 'refund', label: purpose, payment })}
-                          >
-                            Оформити повернення
-                          </button>
-                        )}
-                        {payment.status === 'PAID' && !canRefund && <span className="muted">—</span>}
+                        {payment.status === 'PAID' && <span className="muted">—</span>}
                         {payment.status === 'REFUND_PENDING' && (
                           <button
                             type="button"
