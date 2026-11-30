@@ -686,3 +686,38 @@ th[aria-sort] .admin-sort-button {
   background-color: #fef3c7;
   color: #92400e;
 }
+
+/* === Mobile Overflow & Badges Fix === */
+html, body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
+@media (max-width: 720px) {
+  .badges {
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .badges > span {
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.3;
+  }
+
+  .pricing-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-modal .closed-day-row {
+    grid-template-columns: 1fr;
+  }
+
+  .form-row {
+    grid-template-columns: 1fr;
+  }
+}
