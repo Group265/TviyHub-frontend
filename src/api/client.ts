@@ -1,7 +1,7 @@
 import { ApiError } from './errors';
 import type { Tokens } from './types';
-
-const BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
+const BASE = API_BASE;
 const SESSION_KEY = 'tviy-hub-session';
 type Session = Tokens & { expiresAt: number };
 let session: Session | null = readSession();
@@ -77,7 +77,7 @@ async function refresh(): Promise<void> {
       .then(tokens => { if (revision === currentRevision) storeTokens(tokens); })
       .catch(error => {
         // A transient network error must not silently discard the refresh token.
-        if (revision === currentRevision && error instanceof ApiError && [400,401,403].includes(error.status)) clearSession();
+        if (revision === currentRevision && error instanceof ApiError && [400, 401, 403].includes(error.status)) clearSession();
         throw error;
       })
       .finally(() => { refreshFlight = null; });
