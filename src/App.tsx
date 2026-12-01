@@ -146,15 +146,18 @@ export default function App() {
     else document.getElementById('booking')?.scrollIntoView({ behavior: 'smooth' });
   }
   const price = (workspaceType: 'DESK' | 'MEETING_ROOM', type: BookingType, fallback: number) => tariffs.find(t => t.workspaceType === workspaceType && t.bookingType === type)?.price ?? fallback;
-  const room = bookableWorkspaces.find(w => w.type === 'MEETING_ROOM');
-  const desks = bookableWorkspaces.filter(w => w.type === 'DESK');
+    const room = bookableWorkspaces.find(w => w.type === 'MEETING_ROOM');
+  const desks = [...bookableWorkspaces.filter(w => w.type === 'DESK')].sort(
+    (a, b) => workspaceSlotNumber(a) - workspaceSlotNumber(b),
+  );
   const navLinks = nav.map(([id, label]) => <a key={id} href={`#${id}`} onClick={() => setMobileNav(false)}>{label}</a>);
   function deskCard(workspace: Workspace | undefined, index: number) {
+    const slot = workspace ? workspaceSlotNumber(workspace) : index + 1;
     const state = workspace ? availability.find(w => w.id === workspace.id) : undefined;
     const free = state?.isAvailable;
     const status = checking ? 'Перевіряємо' : free === true ? 'Вільний' : free === false ? 'Недоступний' : 'Немає даних';
-    const label = workspace ? displayWorkspace(workspace) : `Робоче місце №${index + 1}`;
-    return <button key={workspace?.id ?? `placeholder-${index}`} className={`desk ${free === true ? 'free' : free === false ? 'occupied' : 'unknown'}`} style={{ gridArea: index < 6 ? `desk${index + 1}` : undefined }} disabled={!workspace || free === false || checking || !!validation || !!closedInfo} onClick={() => workspace && choose(workspace)} aria-label={`${label}: ${status.toLocaleLowerCase('uk')}`}><span className="desk-number">{index + 1}</span><strong>{label}</strong><small>{status}</small></button>;
+    const label = workspace ? displayWorkspace(workspace) : `Робоче місце №${slot}`;
+    return <button key={workspace?.id ?? `placeholder-${index}`} className={`desk ${free === true ? 'free' : free === false ? 'occupied' : 'unknown'}`} style={{ gridArea: slot >= 1 && slot <= 8 ? `desk${slot}` : undefined }} disabled={!workspace || free === false || checking || !!validation || !!closedInfo} onClick={() => workspace && choose(workspace)} aria-label={`${label}: ${status.toLocaleLowerCase('uk')}`}><span className="desk-number">{slot}</span><strong>{label}</strong><small>{status}</small></button>;
   }
   const roomFree = room ? availability.find(w => w.id === room.id)?.isAvailable : undefined;
   const authDialog = authOpen && <AuthModal onClose={() => { setAuthOpen(false); setPending(null); }} onLogin={loggedIn} />;
@@ -212,7 +215,7 @@ export default function App() {
         <div className="booking-grid"><article className="meeting-card"><div className="meeting-heading"><div><p className="eyebrow">Окрема зона</p><h3>Переговорна кімната</h3></div><span className="icon-circle"><Icon name="imgIconPeople" /></span></div><ul className="room-features"><li><Icon name="imgGroup2" />Безперервний інтернет</li><li><Icon name="imgIconLight" />Світло 24/7</li><li><Icon name="imgIconCoffee" />Кава та чай у вільному доступі</li><li><Icon name="imgIconGroup" />Приватний простір для команди</li></ul><div className="card-bottom"><div><small>{tariffs.length ? 'Вартість' : 'Орієнтовна вартість'}</small><strong>{money(price('MEETING_ROOM', 'HOURLY', 200))}<small> / година</small></strong></div><button className="btn" disabled={!room || roomFree === false || checking || !!validation || !!closedInfo} onClick={() => room && choose(room)}>Обрати</button></div>{roomFree === false && <small className="danger">Недоступна у вибраний час</small>}</article>
           <div className="floorplan">
             <h3>{desks.length ? `Робочі місця (${desks.length})` : "Схема робочих місць"}</h3>
-            <div className={`desk-map ${desks.length > 5 ? 'extra-desks' : ''}`}>
+                        <div className={`desk-map ${desks.some(d => workspaceSlotNumber(d) >= 6) || desks.length > 5 ? 'extra-desks' : ''}`}>
               <img className="rest rest-left" src="/assets/rest-zone-left.png" alt="Зона відпочинку" width={178} height={112} loading="lazy" />
               {(desks.length ? desks : Array.from({ length: 5 }, () => undefined)).map(deskCard)}
               <img className="rest rest-right" src="/assets/rest-zone-right.png" alt="Зона відпочинку" width={178} height={112} loading="lazy" />

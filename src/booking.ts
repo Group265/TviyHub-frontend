@@ -104,6 +104,11 @@ export function bookingValidation(date: string, start: string, hours: number, ty
 export function bookingPayload(workspaceId: number, type: 'HOURLY' | 'DAILY', date: string, start: string, hours: number): BookingRequest {
   return { workspaceId, bookingType: type, bookingDates: [date], ...(type === 'HOURLY' ? { startTime: start, endTime: endTime(start,hours) } : {}) };
 }
+export function workspaceSlotNumber(workspace: Pick<Workspace, 'id' | 'name'>): number {
+  const match = /(?:^|[^\d])(\d+)$/.exec(workspace.name.trim());
+  return match ? Number(match[1]) : workspace.id;
+}
+
 export function displayWorkspace(workspace: Omit<Workspace, 'type'> & { type?: Workspace['type'] }): string {
   const name = workspace.name.trim();
   const number = /(?:^|[^\d])(\d+)$/.exec(name)?.[1];
@@ -114,8 +119,8 @@ export function displayWorkspace(workspace: Omit<Workspace, 'type'> & { type?: W
   return name && !/\p{Script=Latin}/u.test(name) ? name : `Робоче місце №${workspace.id}`;
 }
 
-export function isRetiredWorkspace(workspace: Workspace): boolean {
-  return workspace.type === 'DESK' && displayWorkspace(workspace) === 'Робоче місце №6';
+export function isRetiredWorkspace(_workspace: Workspace): boolean {
+  return false;
 }
 
 export const money = (value: number) => `${new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 }).format(Number(value))} грн`;
