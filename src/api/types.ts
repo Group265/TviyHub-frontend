@@ -6,7 +6,7 @@ export interface Tariff { id: number; workspaceType: WorkspaceType; bookingType:
 export interface User { id: number; name: string; phone: string | null; email: string; role: 'USER' | 'ADMIN'; emailVerified: boolean; createdAt: string }
 export interface AdminUser extends User { blocked: boolean }
 export interface Tokens { accessToken: string; refreshToken: string; tokenType: string; expiresInSeconds: number; refreshExpiresInSeconds: number }
-export interface BookingRequest { workspaceId: number; bookingType: 'HOURLY' | 'DAILY'; bookingDates: string[]; startTime?: string; endTime?: string }
+export interface BookingRequest { workspaceId: number; bookingType: 'HOURLY' | 'HALF_DAY' | 'DAILY'; bookingDates: string[]; startTime?: string; endTime?: string }
 export interface BookingPayment {
   paymentId?: number | null;
   payment?: { id?: number | null } | null;

@@ -136,7 +136,12 @@ const statusLabels = new Map([
 ]);
 export const statusText = (status: string | null | undefined) => status ? statusLabels.get(status) ?? 'Невідомий статус' : '—';
 
-const bookingTypeLabels: Record<BookingType, string> = { HOURLY: 'Погодинне', DAILY: 'На весь день', SUBSCRIPTION: 'Абонемент' };
+const bookingTypeLabels: Record<BookingType, string> = {
+  HOURLY: 'Погодинне',
+  HALF_DAY: 'Півдня',
+  DAILY: 'На весь день',
+  SUBSCRIPTION: 'Абонемент',
+};
 export const bookingTypeText = (type: BookingType) => bookingTypeLabels[type] ?? 'Невідомий формат';
 
 const roleLabels: Record<User['role'], string> = { ADMIN: 'Адміністратор', USER: 'Користувач' };
