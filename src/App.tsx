@@ -159,7 +159,6 @@ export default function App() {
       const free = state?.isAvailable;
       const status = checking ? 'Перевіряємо' : free === true ? 'Вільний' : free === false ? 'Недоступний' : 'Немає даних';
       const label = displayWorkspace(workspace);
-      const badgeNum = workspaceSlotNumber(workspace) || index + 1;
 
       return (
         <button
@@ -170,7 +169,6 @@ export default function App() {
           onClick={() => choose(workspace)}
           aria-label={`${label}: ${status.toLocaleLowerCase('uk')}`}
         >
-          <span className="desk-number">{badgeNum}</span>
           <strong>{label}</strong>
           <small>{status}</small>
         </button>
