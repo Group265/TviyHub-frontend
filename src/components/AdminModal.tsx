@@ -112,17 +112,28 @@ function tariffMeta(tariff: Tariff) {
       ? isRoom
         ? 'Переговорна'
         : 'Погодинний'
-      : tariff.bookingType === 'DAILY'
-        ? 'Денний'
-        : 'Місячний';
-  const unit = tariff.bookingType === 'HOURLY' ? 'година' : tariff.bookingType === 'DAILY' ? 'день' : 'місяць';
+      : tariff.bookingType === 'HALF_DAY'
+        ? 'Півдня'
+        : tariff.bookingType === 'DAILY'
+          ? 'Денний'
+          : 'Місячний';
+  const unit =
+    tariff.bookingType === 'HOURLY'
+      ? 'година'
+      : tariff.bookingType === 'HALF_DAY'
+        ? 'півдня'
+        : tariff.bookingType === 'DAILY'
+          ? 'день'
+          : 'місяць';
   const features = isRoom
     ? ['Лише погодинна оренда', 'Доступ у години 09:00 - 19:00', 'Кава - поінт', 'WiFi та розетки']
     : tariff.bookingType === 'HOURLY'
       ? ['Бронювання від 1 до 4 години', 'Доступ у години 09:00 - 19:00', 'Кава - поінт', 'WiFi та розетки']
-      : tariff.bookingType === 'DAILY'
-        ? ['Повний робочий день', 'Доступ у години 09:00 - 19:00', 'Кава - поінт', 'WiFi та розетки']
-        : ['Закріплене робоче місце', 'Доступ у години 09:00 - 19:00', 'Кава - поінт', 'WiFi та розетки'];
+      : tariff.bookingType === 'HALF_DAY'
+        ? ['Зміна 5 годин (09:00–14:00 або 14:00–19:00)', 'Кава - поінт', 'WiFi та розетки']
+        : tariff.bookingType === 'DAILY'
+          ? ['Повний робочий день', 'Доступ у години 09:00 - 19:00', 'Кава - поінт', 'WiFi та розетки']
+          : ['Закріплене робоче місце', 'Доступ у години 09:00 - 19:00', 'Кава - поінт', 'WiFi та розетки'];
 
   return { category, title, unit, features };
 }
@@ -831,12 +842,13 @@ export function AdminModal({
       setTfPrice(String(item.price));
       return;
     }
-    const allAllowed: Array<{ ws: WorkspaceType; bt: BookingType; defaultPrice: string }> = [
-      { ws: 'DESK', bt: 'HOURLY', defaultPrice: '150' },
-      { ws: 'DESK', bt: 'DAILY', defaultPrice: '500' },
-      { ws: 'DESK', bt: 'SUBSCRIPTION', defaultPrice: '3500' },
-      { ws: 'MEETING_ROOM', bt: 'HOURLY', defaultPrice: '200' },
-    ];
+        const allAllowed: Array<{ ws: WorkspaceType; bt: BookingType; defaultPrice: string }> = [
+          { ws: 'DESK', bt: 'HOURLY', defaultPrice: '150' },
+          { ws: 'DESK', bt: 'HALF_DAY', defaultPrice: '350' },
+          { ws: 'DESK', bt: 'DAILY', defaultPrice: '500' },
+          { ws: 'DESK', bt: 'SUBSCRIPTION', defaultPrice: '3500' },
+          { ws: 'MEETING_ROOM', bt: 'HOURLY', defaultPrice: '200' },
+        ];
     const free = allAllowed.find(
       opt => !tariffs.some(t => t.workspaceType === opt.ws && t.bookingType === opt.bt),
     );
@@ -2206,18 +2218,19 @@ export function AdminModal({
                     onChange={e => setTfPrice(e.target.value)}
                   />
                 </label>
-                <label>
-                  Одиниця (година/день/місяць)
-                  <select
-                    value={tfBookingType}
-                    disabled={busy || tfWorkspaceType === 'MEETING_ROOM'}
-                    onChange={e => setTfBookingType(e.target.value as BookingType)}
-                  >
-                    <option value="HOURLY">година</option>
-                    <option value="DAILY">день</option>
-                    <option value="SUBSCRIPTION">місяць</option>
-                  </select>
-                </label>
+              <label>
+                                Одиниця (година/півдня/день/місяць)
+                                <select
+                                  value={tfBookingType}
+                                  disabled={busy || tfWorkspaceType === 'MEETING_ROOM'}
+                                  onChange={e => setTfBookingType(e.target.value as BookingType)}
+                                >
+                                  <option value="HOURLY">година</option>
+                                  <option value="HALF_DAY">півдня</option>
+                                  <option value="DAILY">день</option>
+                                  <option value="SUBSCRIPTION">місяць</option>
+                                </select>
+                              </label>
               </div>
               <div className="actions align-right">
                 <button type="button" className="btn outline small" disabled={busy} onClick={() => setTariffModal(null)}>
