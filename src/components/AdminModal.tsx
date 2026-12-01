@@ -24,6 +24,7 @@ import {
   money,
   statusText,
   venueDateTime,
+  workspaceSlotNumber,
 } from '../booking';
 import { Alert, Modal, Pager } from './ui';
 import { useVenueClock } from '../useVenueClock';
@@ -215,6 +216,7 @@ export function AdminModal({
   const [workspaceModal, setWorkspaceModal] = useState<{ mode: 'create' | 'edit'; item?: Workspace } | null>(null);
   const [wsName, setWsName] = useState('');
   const [wsType, setWsType] = useState<WorkspaceType>('DESK');
+  const [wsSlot, setWsSlot] = useState<number>(6);
 
   const [tariffModal, setTariffModal] = useState<{ mode: 'create' | 'edit'; item?: Tariff } | null>(null);
   const [tfWorkspaceType, setTfWorkspaceType] = useState<WorkspaceType>('DESK');
@@ -693,25 +695,35 @@ export function AdminModal({
       setBusy(false);
     }
   }
-  function openWorkspaceModal(mode: 'create' | 'edit', item?: Workspace) {
+    function openWorkspaceModal(mode: 'create' | 'edit', item?: Workspace) {
     setError('');
     setNotice('');
     setWorkspaceModal({ mode, item });
-    setWsName(item?.name ?? '');
+    const takenSlots = new Set(
+      workspaces.filter(w => w.type === 'DESK' && w.id !== item?.id).map(w => workspaceSlotNumber(w)),
+    );
+    const firstFreeSlot = [1, 2, 3, 4, 5, 6, 7, 8].find(n => !takenSlots.has(n)) ?? 6;
+    const initialSlot = item && item.type === 'DESK' ? workspaceSlotNumber(item) : firstFreeSlot;
+    setWsSlot(initialSlot);
     setWsType(item?.type ?? 'DESK');
+    setWsName(item?.name ?? `Робоче місце №${initialSlot}`);
   }
+
   async function handleWorkspaceSubmit(e: FormEvent) {
     e.preventDefault();
     if (!workspaceModal || !wsName.trim() || busy) return;
+    const baseName = wsName.trim().replace(/\s*№?\s*\d+$/, '').trim() || 'Робоче місце';
+    const finalName = wsType === 'DESK' ? `${baseName} №${wsSlot}` : wsName.trim();
+
     setBusy(true);
     setError('');
     try {
       if (workspaceModal.mode === 'edit' && workspaceModal.item) {
-        await api.updateWorkspace(workspaceModal.item.id, { name: wsName.trim(), type: wsType });
-        setNotice(`Робоче місце «${wsName.trim()}» оновлено.`);
+        await api.updateWorkspace(workspaceModal.item.id, { name: finalName, type: wsType });
+        setNotice(`Робоче місце «${finalName}» оновлено.`);
       } else {
-        await api.createWorkspace({ name: wsName.trim(), type: wsType });
-        setNotice(`Робоче місце «${wsName.trim()}» створено.`);
+        await api.createWorkspace({ name: finalName, type: wsType });
+        setNotice(`Робоче місце «${finalName}» створено.`);
       }
       setWorkspaceModal(null);
       setRevision(v => v + 1);
@@ -1891,6 +1903,7 @@ export function AdminModal({
         </Modal>
       )}
       {/* Вкладена модалка: Редагувати / Додати робоче місце */}
+            {/* Вкладена модалка: Редагувати / Додати робоче місце */}
       {workspaceModal && (
         <Modal
           title={workspaceModal.mode === 'edit' ? 'Редагувати робоче місце' : 'Додати робоче місце'}
@@ -1899,23 +1912,69 @@ export function AdminModal({
           {error && <Alert>{error}</Alert>}
           <form className="form" onSubmit={handleWorkspaceSubmit}>
             <label>
-              Назва місця
+              Зона / тип приміщення
+              <select
+                value={wsType}
+                disabled={busy}
+                onChange={e => {
+                  const nextType = e.target.value as WorkspaceType;
+                  setWsType(nextType);
+                  if (nextType === 'MEETING_ROOM') setWsName('Переговорна кімната');
+                  else setWsName(`Робоче місце №${wsSlot}`);
+                }}
+              >
+                <option value="DESK">Загальна зала (1 чол.)</option>
+                <option value="MEETING_ROOM">Окрема кімната (6 чол.)</option>
+              </select>
+            </label>
+
+            {wsType === 'DESK' && (
+              <label>
+                Позиція на схемі залу
+                <select
+                  value={wsSlot}
+                  disabled={busy}
+                  onChange={e => {
+                    const nextSlot = Number(e.target.value);
+                    setWsSlot(nextSlot);
+                    setWsName(`Робоче місце №${nextSlot}`);
+                  }}
+                >
+                  {[
+                    { slot: 1, hint: '1-й ряд, ліворуч (біля зони відпочинку)' },
+                    { slot: 2, hint: '1-й ряд, по центру' },
+                    { slot: 3, hint: '1-й ряд, праворуч' },
+                    { slot: 4, hint: '2-й ряд, по центру (ліворуч)' },
+                    { slot: 5, hint: '2-й ряд, по центру (праворуч)' },
+                    { slot: 6, hint: '2-й ряд, праворуч (під зоною відпочинку)' },
+                    { slot: 7, hint: '2-й ряд, ліворуч' },
+                    { slot: 8, hint: '3-й ряд, ліворуч' },
+                  ].map(({ slot, hint }) => {
+                    const occupant = workspaces.find(
+                      w => w.type === 'DESK' && w.id !== workspaceModal.item?.id && workspaceSlotNumber(w) === slot,
+                    );
+                    return (
+                      <option key={slot} value={slot} disabled={!!occupant}>
+                        Позиція №{slot} — {hint} {occupant ? `(зайнято: ${displayWorkspace(occupant)})` : '(вільна)'}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            )}
+
+            <label>
+              Назва місця на сайті
               <input
                 type="text"
                 value={wsName}
-                placeholder="Стіл №3"
+                placeholder="Робоче місце №6"
                 required
                 disabled={busy}
                 onChange={e => setWsName(e.target.value)}
               />
             </label>
-            <label>
-              Зона / тип приміщення
-              <select value={wsType} disabled={busy} onChange={e => setWsType(e.target.value as WorkspaceType)}>
-                <option value="DESK">Загальна зала (1 чол.)</option>
-                <option value="MEETING_ROOM">Окрема кімната (6 чол.)</option>
-              </select>
-            </label>
+
             <div className="actions align-right">
               <button
                 type="button"
