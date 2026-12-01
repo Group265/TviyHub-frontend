@@ -12,6 +12,7 @@ import { AdminModal } from './components/AdminModal';
 import { PaymentReturn } from './components/PaymentReturn';
 import { myBookingsPath, paymentSuccessPath } from './checkout';
 import { useVenueClock } from './useVenueClock';
+import { loadFloorplan } from './floorplan';
 
 const plans: { title: string; label: string; type: BookingType; workspaceType: 'DESK' | 'MEETING_ROOM'; reference: number; unit: string; features: string[] }[] = [
   { title: 'Погодинний', label: 'Робоче місце', type: 'HOURLY', workspaceType: 'DESK', reference: 150, unit: '/година', features: ['Бронювання від 1 до 4 годин', 'Доступ у години 09:00–19:00', 'Кава та чай', 'Бездротовий інтернет і розетки'] },
@@ -147,18 +148,34 @@ export default function App() {
   }
   const price = (workspaceType: 'DESK' | 'MEETING_ROOM', type: BookingType, fallback: number) => tariffs.find(t => t.workspaceType === workspaceType && t.bookingType === type)?.price ?? fallback;
     const room = bookableWorkspaces.find(w => w.type === 'MEETING_ROOM');
-  const desks = [...bookableWorkspaces.filter(w => w.type === 'DESK')].sort(
-    (a, b) => workspaceSlotNumber(a) - workspaceSlotNumber(b),
-  );
-  const navLinks = nav.map(([id, label]) => <a key={id} href={`#${id}`} onClick={() => setMobileNav(false)}>{label}</a>);
-  function deskCard(workspace: Workspace | undefined, index: number) {
-    const slot = workspace ? workspaceSlotNumber(workspace) : index + 1;
-    const state = workspace ? availability.find(w => w.id === workspace.id) : undefined;
-    const free = state?.isAvailable;
-    const status = checking ? 'Перевіряємо' : free === true ? 'Вільний' : free === false ? 'Недоступний' : 'Немає даних';
-    const label = workspace ? displayWorkspace(workspace) : `Робоче місце №${slot}`;
-    return <button key={workspace?.id ?? `placeholder-${index}`} className={`desk ${free === true ? 'free' : free === false ? 'occupied' : 'unknown'}`} style={{ gridArea: slot >= 1 && slot <= 8 ? `desk${slot}` : undefined }} disabled={!workspace || free === false || checking || !!validation || !!closedInfo} onClick={() => workspace && choose(workspace)} aria-label={`${label}: ${status.toLocaleLowerCase('uk')}`}><span className="desk-number">{slot}</span><strong>{label}</strong><small>{status}</small></button>;
-  }
+    const desks = bookableWorkspaces.filter(w => w.type === 'DESK');
+    const floorplan = loadFloorplan(workspaces);
+
+    const navLinks = nav.map(([id, label]) => <a key={id} href={`#${id}`} onClick={() => setMobileNav(false)}>{label}</a>);
+
+    function deskCard(workspace: Workspace, index: number) {
+      const coord = floorplan.desks[workspace.id];
+      const state = availability.find(w => w.id === workspace.id);
+      const free = state?.isAvailable;
+      const status = checking ? 'Перевіряємо' : free === true ? 'Вільний' : free === false ? 'Недоступний' : 'Немає даних';
+      const label = displayWorkspace(workspace);
+      const badgeNum = workspaceSlotNumber(workspace) || index + 1;
+
+      return (
+        <button
+          key={workspace.id}
+          className={`desk ${free === true ? 'free' : free === false ? 'occupied' : 'unknown'}`}
+          style={coord ? { gridRow: coord.row, gridColumn: coord.col } : undefined}
+          disabled={free === false || checking || !!validation || !!closedInfo}
+          onClick={() => choose(workspace)}
+          aria-label={`${label}: ${status.toLocaleLowerCase('uk')}`}
+        >
+          <span className="desk-number">{badgeNum}</span>
+          <strong>{label}</strong>
+          <small>{status}</small>
+        </button>
+      );
+    }
   const roomFree = room ? availability.find(w => w.id === room.id)?.isAvailable : undefined;
   const authDialog = authOpen && <AuthModal onClose={() => { setAuthOpen(false); setPending(null); }} onLogin={loggedIn} />;
   const bookingDialog = selected && user && <BookingModal {...selected} workspaces={bookableWorkspaces} initialType={selected.type} initialDate={selected.date} initialStart={selected.start} initialHours={selected.hours} user={user} tariffs={tariffs} onClose={() => setSelected(null)} onCreated={() => setRevision(value => value + 1)} />;
@@ -213,14 +230,40 @@ export default function App() {
         {catalogLoading && <p role="status" className="booking-signin">Завантажуємо простір…</p>}
         <p className="booking-signin">Доступність для {date}, {start}–{endTime(start, hours)} за Київським часом</p><div className="legend"><span><i className="free" />Вільний стіл</span><span><i className="occupied" />Недоступно</span></div>
         <div className="booking-grid"><article className="meeting-card"><div className="meeting-heading"><div><p className="eyebrow">Окрема зона</p><h3>Переговорна кімната</h3></div><span className="icon-circle"><Icon name="imgIconPeople" /></span></div><ul className="room-features"><li><Icon name="imgGroup2" />Безперервний інтернет</li><li><Icon name="imgIconLight" />Світло 24/7</li><li><Icon name="imgIconCoffee" />Кава та чай у вільному доступі</li><li><Icon name="imgIconGroup" />Приватний простір для команди</li></ul><div className="card-bottom"><div><small>{tariffs.length ? 'Вартість' : 'Орієнтовна вартість'}</small><strong>{money(price('MEETING_ROOM', 'HOURLY', 200))}<small> / година</small></strong></div><button className="btn" disabled={!room || roomFree === false || checking || !!validation || !!closedInfo} onClick={() => room && choose(room)}>Обрати</button></div>{roomFree === false && <small className="danger">Недоступна у вибраний час</small>}</article>
-          <div className="floorplan">
-            <h3>{desks.length ? `Робочі місця (${desks.length})` : "Схема робочих місць"}</h3>
-                        <div className={`desk-map ${desks.some(d => workspaceSlotNumber(d) >= 6) || desks.length > 5 ? 'extra-desks' : ''}`}>
-              <img className="rest rest-left" src="/assets/rest-zone-left.png" alt="Зона відпочинку" width={178} height={112} loading="lazy" />
-              {(desks.length ? desks : Array.from({ length: 5 }, () => undefined)).map(deskCard)}
-              <img className="rest rest-right" src="/assets/rest-zone-right.png" alt="Зона відпочинку" width={178} height={112} loading="lazy" />
-            </div>
-          </div></div>
+                    <div className="floorplan">
+                      <h3>{desks.length ? `Робочі місця (${desks.length})` : 'Схема робочих місць'}</h3>
+                      <div
+                        className="desk-map dynamic-grid"
+                        style={{
+                          gridTemplateColumns: `repeat(${floorplan.cols}, minmax(0, 1fr))`,
+                          gridTemplateRows: `repeat(${floorplan.rows}, minmax(112px, auto))`,
+                        }}
+                      >
+                        {floorplan.restLeft && (
+                          <img
+                            className="rest"
+                            style={{ gridRow: floorplan.restLeft.row, gridColumn: floorplan.restLeft.col }}
+                            src="/assets/rest-zone-left.png"
+                            alt="Зона відпочинку"
+                            width={178}
+                            height={112}
+                            loading="lazy"
+                          />
+                        )}
+                        {desks.map(deskCard)}
+                        {floorplan.restRight && (
+                          <img
+                            className="rest"
+                            style={{ gridRow: floorplan.restRight.row, gridColumn: floorplan.restRight.col }}
+                            src="/assets/rest-zone-right.png"
+                            alt="Зона відпочинку"
+                            width={178}
+                            height={112}
+                            loading="lazy"
+                          />
+                        )}
+                      </div>
+                    </div>
       </section>
       <section id="advantages"><SectionTitle title="Чому обирають Твій хаб?" description="Ми знаємо, як важливо мати стабільне світло, швидкий інтернет та робочу тишу в умовах сьогодення. Тому у нас завжди комфортно, немає зайвого шуму, а кожна деталь продумана для високої продуктивності." />
         <div className="badges" style={{ display: 'flex', flexWrap: 'nowrap', gap: '24px', alignItems: 'center' }}>

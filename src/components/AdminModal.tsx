@@ -28,6 +28,7 @@ import {
 } from '../booking';
 import { Alert, Modal, Pager } from './ui';
 import { useVenueClock } from '../useVenueClock';
+import { loadFloorplan, saveFloorplan, type CellCoord, type FloorplanConfig } from '../floorplan';
 
 const pageSize = 10;
 type Tab = 'users' | 'bookings' | 'subscriptions' | 'payments' | 'closedDays' | 'workspaces' | 'tariffs' | 'gallery';
@@ -213,10 +214,13 @@ export function AdminModal({
   const [extendEndDate, setExtendEndDate] = useState('');
   const [extendReason, setExtendReason] = useState('');
 
-  const [workspaceModal, setWorkspaceModal] = useState<{ mode: 'create' | 'edit'; item?: Workspace } | null>(null);
-  const [wsName, setWsName] = useState('');
-  const [wsType, setWsType] = useState<WorkspaceType>('DESK');
-  const [wsSlot, setWsSlot] = useState<number>(6);
+    const [workspaceModal, setWorkspaceModal] = useState<{ mode: 'create' | 'edit'; item?: Workspace } | null>(null);
+    const [wsName, setWsName] = useState('');
+    const [wsType, setWsType] = useState<WorkspaceType>('DESK');
+    const [wsCoord, setWsCoord] = useState<CellCoord | null>(null);
+
+    const [floorplan, setFloorplan] = useState<FloorplanConfig>(() => loadFloorplan(initialWorkspaces));
+    const [selectedMapItem, setSelectedMapItem] = useState<'restLeft' | 'restRight' | number | null>(null);
 
   const [tariffModal, setTariffModal] = useState<{ mode: 'create' | 'edit'; item?: Tariff } | null>(null);
   const [tfWorkspaceType, setTfWorkspaceType] = useState<WorkspaceType>('DESK');
@@ -695,34 +699,116 @@ export function AdminModal({
       setBusy(false);
     }
   }
-    function openWorkspaceModal(mode: 'create' | 'edit', item?: Workspace) {
+  function updateGridSize(nextRows: number, nextCols: number) {
+    const rows = Math.max(2, Math.min(10, nextRows));
+    const cols = Math.max(2, Math.min(8, nextCols));
+
+    const hasOutOfBoundsDesk = Object.values(floorplan.desks).some(c => c.row > rows || c.col > cols);
+    const leftOut = floorplan.restLeft && (floorplan.restLeft.row > rows || floorplan.restLeft.col > cols);
+    const rightOut = floorplan.restRight && (floorplan.restRight.row > rows || floorplan.restRight.col > cols);
+
+    if (hasOutOfBoundsDesk || leftOut || rightOut) {
+      setError('Спочатку перемістіть столи або зони відпочинку з рядів/колонок, які хочете прибрати.');
+      return;
+    }
+    setError('');
+    const updated: FloorplanConfig = { ...floorplan, rows, cols };
+    setFloorplan(updated);
+    saveFloorplan(updated);
+    onChanged();
+  }
+
+  function handleAdminCellClick(row: number, col: number) {
+    setError('');
+    if (selectedMapItem !== null) {
+      const next: FloorplanConfig = {
+        ...floorplan,
+        desks: { ...floorplan.desks },
+      };
+      if (selectedMapItem === 'restLeft') {
+        next.restLeft = { row, col };
+      } else if (selectedMapItem === 'restRight') {
+        next.restRight = { row, col };
+      } else {
+        next.desks[selectedMapItem] = { row, col };
+      }
+      setFloorplan(next);
+      saveFloorplan(next);
+      setSelectedMapItem(null);
+      setNotice('Позицію на схемі оновлено.');
+      onChanged();
+      return;
+    }
+
+    openWorkspaceModal('create', undefined, { row, col });
+  }
+
+  function toggleRestZone(zone: 'restLeft' | 'restRight') {
+    const next = { ...floorplan };
+    if (next[zone]) {
+      next[zone] = null;
+      if (selectedMapItem === zone) setSelectedMapItem(null);
+    } else {
+      const busyCells = new Set<string>([
+        ...Object.values(next.desks).map(c => `${c.row}:${c.col}`),
+        ...(next.restLeft ? [`${next.restLeft.row}:${next.restLeft.col}`] : []),
+        ...(next.restRight ? [`${next.restRight.row}:${next.restRight.col}`] : []),
+      ]);
+      for (let r = 1; r <= next.rows; r++) {
+        let placed = false;
+        for (let c = 1; c <= next.cols; c++) {
+          if (!busyCells.has(`${r}:${c}`)) {
+            next[zone] = { row: r, col: c };
+            placed = true;
+            break;
+          }
+        }
+        if (placed) break;
+      }
+    }
+    setFloorplan(next);
+    saveFloorplan(next);
+    onChanged();
+  }
+
+  function openWorkspaceModal(mode: 'create' | 'edit', item?: Workspace, presetCoord?: CellCoord) {
     setError('');
     setNotice('');
     setWorkspaceModal({ mode, item });
-    const takenSlots = new Set(
-      workspaces.filter(w => w.type === 'DESK' && w.id !== item?.id).map(w => workspaceSlotNumber(w)),
-    );
-    const firstFreeSlot = [1, 2, 3, 4, 5, 6, 7, 8].find(n => !takenSlots.has(n)) ?? 6;
-    const initialSlot = item && item.type === 'DESK' ? workspaceSlotNumber(item) : firstFreeSlot;
-    setWsSlot(initialSlot);
     setWsType(item?.type ?? 'DESK');
-    setWsName(item?.name ?? `Робоче місце №${initialSlot}`);
+    setWsName(item?.name ?? '');
+    setWsCoord(presetCoord ?? (item ? floorplan.desks[item.id] ?? null : null));
   }
 
   async function handleWorkspaceSubmit(e: FormEvent) {
     e.preventDefault();
     if (!workspaceModal || !wsName.trim() || busy) return;
-    const baseName = wsName.trim().replace(/\s*№?\s*\d+$/, '').trim() || 'Робоче місце';
-    const finalName = wsType === 'DESK' ? `${baseName} №${wsSlot}` : wsName.trim();
+    const finalName = wsName.trim();
 
     setBusy(true);
     setError('');
     try {
       if (workspaceModal.mode === 'edit' && workspaceModal.item) {
         await api.updateWorkspace(workspaceModal.item.id, { name: finalName, type: wsType });
+        if (wsType === 'DESK' && wsCoord) {
+          const next = {
+            ...floorplan,
+            desks: { ...floorplan.desks, [workspaceModal.item.id]: wsCoord },
+          };
+          setFloorplan(next);
+          saveFloorplan(next);
+        }
         setNotice(`Робоче місце «${finalName}» оновлено.`);
       } else {
-        await api.createWorkspace({ name: finalName, type: wsType });
+        const created = await api.createWorkspace({ name: finalName, type: wsType });
+        if (wsType === 'DESK' && created?.id && wsCoord) {
+          const next = {
+            ...floorplan,
+            desks: { ...floorplan.desks, [created.id]: wsCoord },
+          };
+          setFloorplan(next);
+          saveFloorplan(next);
+        }
         setNotice(`Робоче місце «${finalName}» створено.`);
       }
       setWorkspaceModal(null);
@@ -734,6 +820,7 @@ export function AdminModal({
       setBusy(false);
     }
   }
+
   function openTariffModal(mode: 'create' | 'edit', item?: Tariff) {
     setError('');
     setNotice('');
@@ -1664,6 +1751,119 @@ export function AdminModal({
         </div>
       ) : tab === 'workspaces' ? (
         <div>
+                  <div className="admin-floorplan-box">
+                    <div className="admin-floorplan-toolbar">
+                      <div>
+                        <strong>Схема розміщення у залі ({floorplan.rows} × {floorplan.cols})</strong>
+                        <small className="muted" style={{ display: 'block' }}>
+                          {selectedMapItem !== null
+                            ? 'Натисніть на вільну клітинку (+), щоб перемістити обраний об’єкт'
+                            : 'Натисніть на стіл або зону відпочинку, щоб перемістити, або на «+», щоб додати новий стіл'}
+                        </small>
+                      </div>
+                      <div className="admin-grid-controls">
+                        <label>
+                          Ряди:
+                          <input
+                            type="number"
+                            min={2}
+                            max={10}
+                            value={floorplan.rows}
+                            onChange={e => updateGridSize(Number(e.target.value), floorplan.cols)}
+                          />
+                        </label>
+                        <label>
+                          Колонки:
+                          <input
+                            type="number"
+                            min={2}
+                            max={8}
+                            value={floorplan.cols}
+                            onChange={e => updateGridSize(floorplan.rows, Number(e.target.value))}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="btn outline small"
+                          onClick={() => toggleRestZone('restLeft')}
+                        >
+                          {floorplan.restLeft ? 'Прибрати зону 1' : '+ Зона відпочинку 1'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn outline small"
+                          onClick={() => toggleRestZone('restRight')}
+                        >
+                          {floorplan.restRight ? 'Прибрати зону 2' : '+ Зона відпочинку 2'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div
+                      className="admin-grid-editor"
+                      style={{
+                        gridTemplateColumns: `repeat(${floorplan.cols}, minmax(0, 1fr))`,
+                        gridTemplateRows: `repeat(${floorplan.rows}, 78px)`,
+                      }}
+                    >
+                      {Array.from({ length: floorplan.rows * floorplan.cols }, (_, idx) => {
+                        const row = Math.floor(idx / floorplan.cols) + 1;
+                        const col = (idx % floorplan.cols) + 1;
+
+                        const deskHere = workspaces.find(
+                          w => w.type === 'DESK' && floorplan.desks[w.id]?.row === row && floorplan.desks[w.id]?.col === col,
+                        );
+                        const isRestLeft = floorplan.restLeft?.row === row && floorplan.restLeft?.col === col;
+                        const isRestRight = floorplan.restRight?.row === row && floorplan.restRight?.col === col;
+
+                        if (deskHere) {
+                          const isSelected = selectedMapItem === deskHere.id;
+                          return (
+                            <button
+                              key={`${row}-${col}`}
+                              type="button"
+                              className={`admin-grid-cell occupied ${isSelected ? 'selected' : ''}`}
+                              onClick={() => setSelectedMapItem(isSelected ? null : deskHere.id)}
+                              title="Натисніть, щоб перемістити стіл"
+                            >
+                              <strong>{deskHere.name}</strong>
+                              <small>{isSelected ? 'Оберіть нову клітинку…' : 'Перемістити'}</small>
+                            </button>
+                          );
+                        }
+
+                        if (isRestLeft || isRestRight) {
+                          const zoneKey = isRestLeft ? 'restLeft' : 'restRight';
+                          const isSelected = selectedMapItem === zoneKey;
+                          return (
+                            <button
+                              key={`${row}-${col}`}
+                              type="button"
+                              className={`admin-grid-cell rest-zone ${isSelected ? 'selected' : ''}`}
+                              onClick={() => setSelectedMapItem(isSelected ? null : zoneKey)}
+                              title="Натисніть, щоб перемістити зону відпочинку"
+                            >
+                              <strong>Зона відпочинку</strong>
+                              <small>{isSelected ? 'Оберіть нову клітинку…' : 'Перемістити'}</small>
+                            </button>
+                          );
+                        }
+
+                        return (
+                          <button
+                            key={`${row}-${col}`}
+                            type="button"
+                            className={`admin-grid-cell empty ${selectedMapItem !== null ? 'target' : ''}`}
+                            onClick={() => handleAdminCellClick(row, col)}
+                          >
+                            <span>+</span>
+                            <small>Ряд {row}, кол. {col}</small>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
           {workspaces.length ? (
             <div className="table-scroll">
               <table>
@@ -1904,93 +2104,59 @@ export function AdminModal({
       )}
       {/* Вкладена модалка: Редагувати / Додати робоче місце */}
             {/* Вкладена модалка: Редагувати / Додати робоче місце */}
-      {workspaceModal && (
-        <Modal
-          title={workspaceModal.mode === 'edit' ? 'Редагувати робоче місце' : 'Додати робоче місце'}
-          onClose={() => !busy && setWorkspaceModal(null)}
-        >
-          {error && <Alert>{error}</Alert>}
-          <form className="form" onSubmit={handleWorkspaceSubmit}>
-            <label>
-              Зона / тип приміщення
-              <select
-                value={wsType}
-                disabled={busy}
-                onChange={e => {
-                  const nextType = e.target.value as WorkspaceType;
-                  setWsType(nextType);
-                  if (nextType === 'MEETING_ROOM') setWsName('Переговорна кімната');
-                  else setWsName(`Робоче місце №${wsSlot}`);
-                }}
+            {workspaceModal && (
+              <Modal
+                title={workspaceModal.mode === 'edit' ? 'Редагувати робоче місце' : 'Додати робоче місце'}
+                onClose={() => !busy && setWorkspaceModal(null)}
               >
-                <option value="DESK">Загальна зала (1 чол.)</option>
-                <option value="MEETING_ROOM">Окрема кімната (6 чол.)</option>
-              </select>
-            </label>
+                {error && <Alert>{error}</Alert>}
+                <form className="form" onSubmit={handleWorkspaceSubmit}>
+                  <label>
+                    Зона / тип приміщення
+                    <select
+                      value={wsType}
+                      disabled={busy}
+                      onChange={e => setWsType(e.target.value as WorkspaceType)}
+                    >
+                      <option value="DESK">Загальна зала (1 чол.)</option>
+                      <option value="MEETING_ROOM">Окрема кімната (6 чол.)</option>
+                    </select>
+                  </label>
 
-            {wsType === 'DESK' && (
-              <label>
-                Позиція на схемі залу
-                <select
-                  value={wsSlot}
-                  disabled={busy}
-                  onChange={e => {
-                    const nextSlot = Number(e.target.value);
-                    setWsSlot(nextSlot);
-                    setWsName(`Робоче місце №${nextSlot}`);
-                  }}
-                >
-                  {[
-                    { slot: 1, hint: '1-й ряд, ліворуч (біля зони відпочинку)' },
-                    { slot: 2, hint: '1-й ряд, по центру' },
-                    { slot: 3, hint: '1-й ряд, праворуч' },
-                    { slot: 4, hint: '2-й ряд, по центру (ліворуч)' },
-                    { slot: 5, hint: '2-й ряд, по центру (праворуч)' },
-                    { slot: 6, hint: '2-й ряд, праворуч (під зоною відпочинку)' },
-                    { slot: 7, hint: '2-й ряд, ліворуч' },
-                    { slot: 8, hint: '3-й ряд, ліворуч' },
-                  ].map(({ slot, hint }) => {
-                    const occupant = workspaces.find(
-                      w => w.type === 'DESK' && w.id !== workspaceModal.item?.id && workspaceSlotNumber(w) === slot,
-                    );
-                    return (
-                      <option key={slot} value={slot} disabled={!!occupant}>
-                        Позиція №{slot} — {hint} {occupant ? `(зайнято: ${displayWorkspace(occupant)})` : '(вільна)'}
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
+                  <label>
+                    Назва місця на сайті
+                    <input
+                      type="text"
+                      value={wsName}
+                      placeholder="Наприклад: Стіл біля вікна або Місце №1"
+                      required
+                      disabled={busy}
+                      onChange={e => setWsName(e.target.value)}
+                    />
+                  </label>
+
+                  {wsType === 'DESK' && wsCoord && (
+                    <p className="muted" style={{ margin: 0 }}>
+                      Позиція на схемі: <strong>Ряд {wsCoord.row}, колонка {wsCoord.col}</strong> (можна перемістити на схемі вище).
+                    </p>
+                  )}
+
+                  <div className="actions align-right">
+                    <button
+                      type="button"
+                      className="btn outline small"
+                      disabled={busy}
+                      onClick={() => setWorkspaceModal(null)}
+                    >
+                      Скасувати
+                    </button>
+                    <button type="submit" className="btn small" disabled={busy}>
+                      {busy ? 'Збереження…' : 'Зберегти'}
+                    </button>
+                  </div>
+                </form>
+              </Modal>
             )}
-
-            <label>
-              Назва місця на сайті
-              <input
-                type="text"
-                value={wsName}
-                placeholder="Робоче місце №6"
-                required
-                disabled={busy}
-                onChange={e => setWsName(e.target.value)}
-              />
-            </label>
-
-            <div className="actions align-right">
-              <button
-                type="button"
-                className="btn outline small"
-                disabled={busy}
-                onClick={() => setWorkspaceModal(null)}
-              >
-                Скасувати
-              </button>
-              <button type="submit" className="btn small" disabled={busy}>
-                {busy ? 'Збереження…' : 'Зберегти'}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
 
             {/* Вкладена модалка: Створити / Редагувати тариф */}
       {tariffModal && (() => {

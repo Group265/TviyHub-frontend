@@ -111,12 +111,8 @@ export function workspaceSlotNumber(workspace: Pick<Workspace, 'id' | 'name'>): 
 
 export function displayWorkspace(workspace: Omit<Workspace, 'type'> & { type?: Workspace['type'] }): string {
   const name = workspace.name.trim();
-  const number = /(?:^|[^\d])(\d+)$/.exec(name)?.[1];
-  if (workspace.type === 'MEETING_ROOM' || /^meeting[ _-]+room\b/i.test(name)) {
-    return number ? `Переговорна кімната №${number}` : 'Переговорна кімната';
-  }
-  if (number) return `Робоче місце №${number}`;
-  return name && !/\p{Script=Latin}/u.test(name) ? name : `Робоче місце №${workspace.id}`;
+  if (name) return name;
+  return workspace.type === 'MEETING_ROOM' ? 'Переговорна кімната' : `Робоче місце №${workspace.id}`;
 }
 
 export function isRetiredWorkspace(_workspace: Workspace): boolean {
