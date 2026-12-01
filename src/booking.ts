@@ -97,12 +97,20 @@ export function bookingValidation(date: string, start: string, hours: number, ty
   if (date < venueToday(now)) return 'Оберіть сьогоднішню або майбутню дату.';
   if (type === 'SUBSCRIPTION') return null;
   if (isWeekend(date)) return 'Бронювання на вихідних недоступне. Оберіть будній день.';
+  if (type === 'HALF_DAY' && !((start === '09:00' || start === '14:00') && hours === 5)) {
+    return 'Оберіть першу (09:00–14:00) або другу (14:00–19:00) половину дня.';
+  }
   if (type === 'HOURLY' && (!/^\d{2}:00$/.test(start) || hours < 1 || hours > 4 || !Number.isInteger(hours) || Number(start.slice(0,2)) < 9 || Number(start.slice(0,2)) + hours > 19)) return 'Оберіть від 1 до 4 годин у межах 09:00–19:00.';
   if (date === venueToday(now) && (type === 'DAILY' ? '09:00:00' : `${start}:00`) <= venueTime(now)) return type === 'DAILY' ? 'Повний день починається о 09:00. Оберіть майбутній день або погодинне бронювання.' : 'Цей час уже минув або розпочався. Оберіть майбутню годину за Київським часом.';
   return null;
 }
-export function bookingPayload(workspaceId: number, type: 'HOURLY' | 'DAILY', date: string, start: string, hours: number): BookingRequest {
-  return { workspaceId, bookingType: type, bookingDates: [date], ...(type === 'HOURLY' ? { startTime: start, endTime: endTime(start,hours) } : {}) };
+export function bookingPayload(workspaceId: number, type: 'HOURLY' | 'HALF_DAY' | 'DAILY', date: string, start: string, hours: number): BookingRequest {
+  return {
+    workspaceId,
+    bookingType: type,
+    bookingDates: [date],
+    ...(type === 'HOURLY' || type === 'HALF_DAY' ? { startTime: start, endTime: endTime(start, hours) } : {}),
+  };
 }
 export function workspaceSlotNumber(workspace: Pick<Workspace, 'id' | 'name'>): number {
   const match = /(?:^|[^\d])(\d+)$/.exec(workspace.name.trim());

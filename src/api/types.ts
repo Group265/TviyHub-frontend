@@ -1,5 +1,5 @@
 export type WorkspaceType = 'DESK' | 'MEETING_ROOM';
-export type BookingType = 'HOURLY' | 'DAILY' | 'SUBSCRIPTION';
+export type BookingType = 'HOURLY' | 'HALF_DAY' | 'DAILY' | 'SUBSCRIPTION';
 export interface Workspace { id: number; name: string; type: WorkspaceType }
 export interface Availability extends Workspace { isAvailable: boolean }
 export interface Tariff { id: number; workspaceType: WorkspaceType; bookingType: BookingType; price: number }
