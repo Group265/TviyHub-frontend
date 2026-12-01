@@ -542,6 +542,29 @@ export function AdminModal({
     });
   }, [paymentsInMonth, paymentFilter, paymentSort, bookingsById, subscriptionsById, now]);
 
+  function handleBookingPaymentFilterChange(nextPayFilter: string) {
+    setBookingPaymentFilter(nextPayFilter);
+    if (nextPayFilter === 'ACTION_REQUIRED' || nextPayFilter === 'REFUND_PENDING' || nextPayFilter === 'REFUNDED') {
+      setBookingStatusFilter('ALL');
+    }
+    setPage(0);
+  }
+
+  function handleSubPaymentFilterChange(nextPayFilter: string) {
+    setSubPaymentFilter(nextPayFilter);
+    if (nextPayFilter === 'ACTION_REQUIRED' || nextPayFilter === 'REFUND_PENDING' || nextPayFilter === 'REFUNDED') {
+      setSubStatusFilter('ALL');
+    }
+    setPage(0);
+  }
+
+  function handlePaymentStatusFilterChange(nextPayFilter: string) {
+    setPaymentFilter(nextPayFilter);
+    if (nextPayFilter === 'ACTION_REQUIRED' || nextPayFilter === 'REFUND_PENDING') {
+      setPaymentMonthFilter('ALL');
+    }
+    setPage(0);
+  }
 
   function changeTab(next: Tab) {
     setTab(next);
@@ -869,14 +892,11 @@ export function AdminModal({
             </select>
           </label>
 
-          <label>
+           <label>
             Статус оплати
             <select
               value={bookingPaymentFilter}
-              onChange={e => {
-                setBookingPaymentFilter(e.target.value);
-                setPage(0);
-              }}
+              onChange={e => handleBookingPaymentFilterChange(e.target.value)}
             >
               <option value="ALL">Всі оплати</option>
               <option value="ACTION_REQUIRED">Потребують дій (Не сплачено / Повернення)</option>
@@ -927,10 +947,7 @@ export function AdminModal({
             Статус оплати
             <select
               value={subPaymentFilter}
-              onChange={e => {
-                setSubPaymentFilter(e.target.value);
-                setPage(0);
-              }}
+              onChange={e => handleSubPaymentFilterChange(e.target.value)}
             >
               <option value="ALL">Всі оплати</option>
               <option value="ACTION_REQUIRED">Потребують дій (Не сплачено / Повернення)</option>
@@ -1008,10 +1025,7 @@ export function AdminModal({
               Фільтр за статусом платежу
               <select
                 value={paymentFilter}
-                onChange={e => {
-                  setPaymentFilter(e.target.value);
-                  setPage(0);
-                }}
+                onChange={e => handlePaymentStatusFilterChange(e.target.value)}
               >
                 <option value="ALL">Всі платежі</option>
                 <option value="ACTION_REQUIRED">Потребують дій (Не сплачено / Повернення)</option>
@@ -1163,13 +1177,14 @@ export function AdminModal({
 
               <tbody>
                 {visibleBookings.map(booking => {
-                  const client = clients[booking.userId];
+                                    const client = clients[booking.userId];
                   const payment = bookingPayments.get(booking.id);
                   const workspace = workspaces.find(item => item.id === booking.workspaceId);
                   const status = bookingDisplayStatus(booking, now);
                   const payStatus = payment?.status ?? booking.paymentStatus;
                   const isPaid = payStatus === 'PAID';
                   const canRecordPayment = payment?.status === 'UNPAID' && canCancelBooking(booking, now);
+                  const canCancel = canCancelBooking(booking, now);
 
                   return (
                     <tr key={booking.id}>
@@ -1202,40 +1217,6 @@ export function AdminModal({
                       </td>
                       <td>
                         <span className={`status ${isPaid ? 'active' : 'pending'}`}>{statusText(payStatus)}</span>
-                        {canRecordPayment && payment && (
-                          <div className="actions admin-payment-actions">
-                            <button
-                              type="button"
-                              className="text-button"
-                              disabled={busy}
-                              onClick={() =>
-                                ask({
-                                  type: 'payment',
-                                  label: `бронювання №${booking.id}`,
-                                  payment,
-                                  method: 'CARD',
-                                })
-                              }
-                            >
-                              Картка
-                            </button>
-                            <button
-                              type="button"
-                              className="text-button"
-                              disabled={busy}
-                              onClick={() =>
-                                ask({
-                                  type: 'payment',
-                                  label: `бронювання №${booking.id}`,
-                                  payment,
-                                  method: 'CASH',
-                                })
-                              }
-                            >
-                              Готівка
-                            </button>
-                          </div>
-                        )}
                       </td>
                       <td>
                         {payment?.status === 'REFUND_PENDING' ? (
@@ -1253,7 +1234,55 @@ export function AdminModal({
                           >
                             Підтвердити повернення
                           </button>
-                        ) : canCancelBooking(booking, now) ? (
+                        ) : canRecordPayment && payment ? (
+                          <div className="pay-choice-group">
+                            <span className="pay-choice-label">Сплатити</span>
+                            <div className="pay-choice-links">
+                              <button
+                                type="button"
+                                className="text-button"
+                                disabled={busy}
+                                onClick={() =>
+                                  ask({
+                                    type: 'payment',
+                                    label: `бронювання №${booking.id}`,
+                                    payment,
+                                    method: 'CASH',
+                                  })
+                                }
+                              >
+                                Готівка
+                              </button>
+                              <span className="pay-choice-sep">/</span>
+                              <button
+                                type="button"
+                                className="text-button"
+                                disabled={busy}
+                                onClick={() =>
+                                  ask({
+                                    type: 'payment',
+                                    label: `бронювання №${booking.id}`,
+                                    payment,
+                                    method: 'CARD',
+                                  })
+                                }
+                              >
+                                Картка
+                              </button>
+                            </div>
+                            {canCancel && (
+                              <button
+                                type="button"
+                                className="text-button danger"
+                                style={{ marginTop: 4 }}
+                                disabled={busy}
+                                onClick={() => ask({ type: 'cancel', booking })}
+                              >
+                                Скасувати
+                              </button>
+                            )}
+                          </div>
+                        ) : canCancel ? (
                           <button
                             type="button"
                             className="text-button danger"
@@ -1266,9 +1295,9 @@ export function AdminModal({
                           <span className="muted">—</span>
                         )}
                       </td>
-
                     </tr>
                   );
+
                 })}
               </tbody>
             </table>
@@ -1302,12 +1331,14 @@ export function AdminModal({
 
               <tbody>
                 {visibleSubscriptions.map(item => {
-                  const client = clients[item.userId];
+                                    const client = clients[item.userId];
                   const workspace = workspaces.find(w => w.id === item.workspaceId);
                   const payment = subscriptionPayments.get(item.id);
                   const amount = payment?.amount ?? monthlySubPrice;
                   const payStatus = payment?.status ?? item.paymentStatus;
                   const isPaid = payStatus === 'PAID';
+                  const canRecordSubPayment = payment?.status === 'UNPAID' && item.status === 'PENDING_PAYMENT';
+                  const canCancelSub = canAdminCancelSubscription(item);
 
                   return (
                     <tr key={item.id}>
@@ -1349,40 +1380,6 @@ export function AdminModal({
                               + Продовжити
                             </button>
                           )}
-                          {payment?.status === 'UNPAID' && item.status === 'PENDING_PAYMENT' && (
-                            <div className="actions admin-payment-actions">
-                              <button
-                                type="button"
-                                className="text-button"
-                                disabled={busy}
-                                onClick={() =>
-                                  ask({
-                                    type: 'payment',
-                                    label: `абонемент №${item.id}`,
-                                    payment,
-                                    method: 'CARD',
-                                  })
-                                }
-                              >
-                                Картка
-                              </button>
-                              <button
-                                type="button"
-                                className="text-button"
-                                disabled={busy}
-                                onClick={() =>
-                                  ask({
-                                    type: 'payment',
-                                    label: `абонемент №${item.id}`,
-                                    payment,
-                                    method: 'CASH',
-                                  })
-                                }
-                              >
-                                Готівка
-                              </button>
-                            </div>
-                          )}
                         </div>
                       </td>
                       <td>
@@ -1401,7 +1398,55 @@ export function AdminModal({
                           >
                             Підтвердити повернення
                           </button>
-                        ) : canAdminCancelSubscription(item) ? (
+                        ) : canRecordSubPayment && payment ? (
+                          <div className="pay-choice-group">
+                            <span className="pay-choice-label">Сплатити</span>
+                            <div className="pay-choice-links">
+                              <button
+                                type="button"
+                                className="text-button"
+                                disabled={busy}
+                                onClick={() =>
+                                  ask({
+                                    type: 'payment',
+                                    label: `абонемент №${item.id}`,
+                                    payment,
+                                    method: 'CASH',
+                                  })
+                                }
+                              >
+                                Готівка
+                              </button>
+                              <span className="pay-choice-sep">/</span>
+                              <button
+                                type="button"
+                                className="text-button"
+                                disabled={busy}
+                                onClick={() =>
+                                  ask({
+                                    type: 'payment',
+                                    label: `абонемент №${item.id}`,
+                                    payment,
+                                    method: 'CARD',
+                                  })
+                                }
+                              >
+                                Картка
+                              </button>
+                            </div>
+                            {canCancelSub && (
+                              <button
+                                type="button"
+                                className="text-button danger"
+                                style={{ marginTop: 4 }}
+                                disabled={busy}
+                                onClick={() => ask({ type: 'cancelSubscription', subscription: item })}
+                              >
+                                Скасувати
+                              </button>
+                            )}
+                          </div>
+                        ) : canCancelSub ? (
                           <button
                             type="button"
                             className="text-button danger"
@@ -1414,7 +1459,6 @@ export function AdminModal({
                           <span className="muted">—</span>
                         )}
                       </td>
-
                     </tr>
                   );
                 })}
