@@ -5,7 +5,7 @@ import { bookingAlreadyStartedError, errorMessage, passwordsMismatch } from '../
 import type { Booking, HistoryItem, Subscription, User, Workspace } from '../api/types';
 import {
   bookingCloseTime, bookingDisplayStatus, bookingOpenTime, bookingPaymentWindow, canCancelBooking, canUserCancelSubscription, displayWorkspace,
-  isCurrentSubscription, isRetiredWorkspace, isUpcomingBooking, money, paymentDeadlineText, statusText, venueDateTime,
+  isCurrentSubscription, isRetiredWorkspace, isUpcomingBooking, money, paymentDeadlineText, statusText, subscriptionDeadlineText, venueDateTime,
 } from '../booking';
 import { getPaymentId, startCheckout } from '../checkout';
 import { Alert, Icon, Modal, Pager, ukrainianFormValidation } from './ui';
@@ -465,11 +465,16 @@ export function ProfileModal({ user, onClose, onUser, onRepeat, onLogoutError, s
               <tr key={sub.id}>
                 <td>Місце №{sub.workspaceId}</td>
                 <td>{sub.startDate} — {sub.endDate}</td>
-                <td>
-                  <span className={`profile-badge ${subStatusTone}`}>
-                    {subStatusLabel}
-                  </span>
-                </td>
+                                <td>
+                                  <span className={`profile-badge ${subStatusTone}`}>
+                                    {subStatusLabel}
+                                  </span>
+                                  {sub.status === 'PENDING_PAYMENT' && (() => {
+                                    const label = subscriptionDeadlineText(sub);
+                                    return label ? <small style={{ display: 'block', marginTop: 4 }}>{label}</small> : null;
+                                  })()}
+                                </td>
+
                 <td>
                   {sub.paymentStatus ? (
                     <span className={`profile-badge ${statusBadgeTone(sub.paymentStatus)}`}>

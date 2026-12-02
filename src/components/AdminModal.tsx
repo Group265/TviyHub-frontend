@@ -18,11 +18,14 @@ import type {
 } from '../api/types';
 import {
   bookingDisplayStatus,
+  bookingPaymentWindow,
   canAdminCancelSubscription,
   canCancelBooking,
   displayWorkspace,
   money,
+  shortDeadlineText,
   statusText,
+  subscriptionDeadlineText,
   venueDateTime,
   workspaceSlotNumber,
 } from '../booking';
@@ -1326,9 +1329,18 @@ export function AdminModal({
                           {statusText(status)}
                         </span>
                       </td>
-                      <td>
-                        <span className={`status ${isPaid ? 'active' : 'pending'}`}>{statusText(payStatus)}</span>
-                      </td>
+                                            <td>
+                                              <span className={`status ${isPaid ? 'active' : 'pending'}`}>{statusText(payStatus)}</span>
+                                              {payStatus === 'UNPAID' && status !== 'CANCELLED' && (() => {
+                                                const { deadline } = bookingPaymentWindow({
+                                                  ...booking,
+                                                  createdAt: booking.createdAt ?? payment?.createdAt ?? null,
+                                                });
+                                                const label = shortDeadlineText(deadline);
+                                                return label ? <small style={{ display: 'block', marginTop: 4 }}>{label}</small> : null;
+                                              })()}
+                                            </td>
+
                       <td>
                         {payment?.status === 'REFUND_PENDING' ? (
                           <button
@@ -1464,18 +1476,23 @@ export function AdminModal({
                       <td>
                         З {item.startDate} до {item.endDate}
                       </td>
-                      <td>
-                        <span
-                          className={`status ${item.status === 'ACTIVE'
-                            ? 'active'
-                            : item.status === 'CANCELLED'
-                              ? 'cancelled'
-                              : 'completed'
-                            }`}
-                        >
-                          {statusText(item.status)}
-                        </span>
-                      </td>
+                                            <td>
+                                              <span
+                                                className={`status ${item.status === 'ACTIVE'
+                                                  ? 'active'
+                                                  : item.status === 'CANCELLED'
+                                                    ? 'cancelled'
+                                                    : 'completed'
+                                                  }`}
+                                              >
+                                                {statusText(item.status)}
+                                              </span>
+                                              {item.status === 'PENDING_PAYMENT' && (() => {
+                                                const label = subscriptionDeadlineText(item, payment?.createdAt);
+                                                return label ? <small style={{ display: 'block', marginTop: 4 }}>{label}</small> : null;
+                                              })()}
+                                            </td>
+
                       <td>
                         <div className="sub-payment-cell">
                           <span className={isPaid ? 'text-green' : 'muted'}>

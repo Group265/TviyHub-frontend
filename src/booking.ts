@@ -55,6 +55,26 @@ export function paymentDeadlineText(deadline: string): string {
   return `Сплатіть до ${date.split('-').reverse().join('.')} о ${time.endsWith(':00') ? time.slice(0, 5) : time} за Київським часом.`;
 }
 
+export function shortDeadlineText(deadline: string | null | undefined): string | null {
+  if (!deadline) return null;
+  const [date, time] = deadline.split('T');
+  if (!date || !time) return null;
+  return `до ${date.split('-').reverse().join('.')} ${time.slice(0, 5)}`;
+}
+
+export function subscriptionDeadlineText(
+  sub: Pick<Subscription, 'startDate' | 'createdAt' | 'paymentDeadline'>,
+  paymentCreatedAt?: string | null,
+): string | null {
+  const { deadline } = bookingPaymentWindow({
+    bookingDate: sub.startDate,
+    startTime: bookingOpenTime,
+    createdAt: sub.createdAt ?? paymentCreatedAt ?? null,
+    paymentDeadline: sub.paymentDeadline ?? null,
+  });
+  return shortDeadlineText(deadline);
+}
+
 export function bookingDisplayStatus(booking: BookingSchedule, now: string): string {
   return booking.status === 'CONFIRMED' && bookingDateTime(booking.bookingDate, booking.endTime ?? bookingCloseTime) <= now
     ? 'COMPLETED'
