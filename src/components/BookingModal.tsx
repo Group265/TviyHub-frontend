@@ -48,6 +48,30 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
   const price = quote?.key === quoteKey ? quote.price : null;
   const available = quote?.key === quoteKey ? quote.available : null;
   const monthlyTariff = tariffs.find(t => t.workspaceType === 'DESK' && t.bookingType === 'SUBSCRIPTION');
+    const targetWorkspaceType = workspace?.type ?? 'DESK';
+    const availableBookingTypes = useMemo(() => {
+      const active = new Set(
+        tariffs.filter(t => t.workspaceType === targetWorkspaceType).map(t => t.bookingType),
+      );
+      if (active.size === 0) {
+        return new Set<BookingType>(
+          targetWorkspaceType === 'MEETING_ROOM' ? ['HOURLY'] : ['HOURLY', 'DAILY', 'SUBSCRIPTION'],
+        );
+      }
+      return active;
+    }, [tariffs, targetWorkspaceType]);
+
+    useEffect(() => {
+      if (!availableBookingTypes.has(type)) {
+        const fallback = (['HOURLY', 'HALF_DAY', 'DAILY', 'SUBSCRIPTION'] as BookingType[]).find(t =>
+          availableBookingTypes.has(t),
+        );
+        if (fallback && fallback !== type) {
+          setType(fallback);
+          if (fallback === 'HOURLY' && hours > 4) setHours(1);
+        }
+      }
+    }, [availableBookingTypes, type, hours]);
   useEffect(() => {
     if (success) return;
     setQuote(null); setError('');
@@ -173,21 +197,21 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
           {type === 'HOURLY' && choices.some(w => w.type === 'MEETING_ROOM') && <optgroup label="Переговорна">{choices.filter(w => w.type === 'MEETING_ROOM').map(w => <option key={w.id} value={w.id}>{displayWorkspace(w)}</option>)}</optgroup>}
         </select></label>
                 <label>Формат<select disabled={busy} value={type} onChange={e => {
-                  const nextType = e.target.value as BookingType;
-                  setType(nextType);
-                  if (nextType === 'HALF_DAY') {
-                    const firstValid = !bookingValidation(date, '09:00', 5, 'HALF_DAY', now) ? '09:00' : '14:00';
-                    setStart(firstValid);
-                    setHours(5);
-                  } else if (nextType === 'HOURLY' && hours > 4) {
-                    setHours(1);
-                  }
-                }}>
-                  <option value="HOURLY">Погодинний</option>
-                  <option value="HALF_DAY" disabled={workspace?.type === 'MEETING_ROOM'}>Півдня (5 год.)</option>
-                  <option value="DAILY" disabled={workspace?.type === 'MEETING_ROOM'}>Повний день</option>
-                  {user.role === 'USER' && <option value="SUBSCRIPTION" disabled={workspace?.type === 'MEETING_ROOM'}>Місячний абонемент</option>}
-                </select></label>
+                          const nextType = e.target.value as BookingType;
+                          setType(nextType);
+                          if (nextType === 'HALF_DAY') {
+                            const firstValid = !bookingValidation(date, '09:00', 5, 'HALF_DAY', now) ? '09:00' : '14:00';
+                            setStart(firstValid);
+                            setHours(5);
+                          } else if (nextType === 'HOURLY' && hours > 4) {
+                            setHours(1);
+                          }
+                        }}>
+                          {availableBookingTypes.has('HOURLY') && <option value="HOURLY">Погодинний</option>}
+                          {availableBookingTypes.has('HALF_DAY') && <option value="HALF_DAY">Півдня (5 год.)</option>}
+                          {availableBookingTypes.has('DAILY') && <option value="DAILY">Повний день</option>}
+                          {user.role === 'USER' && availableBookingTypes.has('SUBSCRIPTION') && <option value="SUBSCRIPTION">Місячний абонемент</option>}
+                        </select></label>
         <label>{type === 'SUBSCRIPTION' ? 'Початок абонемента' : 'Дата'}<input type="date" required disabled={busy} min={venueToday(now)} value={date} onChange={e => setDate(e.target.value)} /></label>
                 {type === 'HALF_DAY' && (
                   <label>
