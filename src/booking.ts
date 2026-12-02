@@ -94,9 +94,24 @@ export function canCancelBooking(booking: BookingSchedule, now: string): boolean
 export function isCurrentSubscription(subscription: Pick<Subscription, 'status' | 'endDate'>, today: string): boolean {
   return (subscription.status === 'ACTIVE' || subscription.status === 'PENDING_PAYMENT') && subscription.endDate >= today;
 }
-export function canUserCancelSubscription(subscription: Pick<Subscription, 'status' | 'startDate'>, now: string): boolean {
-  const canCancelStatus = subscription.status === 'ACTIVE' || subscription.status === 'PENDING_PAYMENT';
-  return canCancelStatus && bookingDateTime(followingDay(now.slice(0, 10)), now.slice(11)) < bookingDateTime(subscription.startDate, bookingOpenTime);
+
+export function canUserCancelSubscription(
+  subscription: Pick<Subscription, 'status' | 'startDate' | 'createdAt' | 'paymentDeadline'>,
+  now: string,
+): boolean {
+  if (subscription.status === 'PENDING_PAYMENT') {
+    const { deadline } = bookingPaymentWindow({
+      bookingDate: subscription.startDate,
+      startTime: bookingCloseTime,
+      createdAt: subscription.createdAt ?? null,
+      paymentDeadline: subscription.paymentDeadline ?? null,
+    });
+    return !deadline || now < deadline;
+  }
+  if (subscription.status === 'ACTIVE') {
+    return bookingDateTime(followingDay(now.slice(0, 10)), now.slice(11)) < bookingDateTime(subscription.startDate, bookingOpenTime);
+  }
+  return false;
 }
 
 export function canAdminCancelSubscription(subscription: Pick<Subscription, 'status'>): boolean {
