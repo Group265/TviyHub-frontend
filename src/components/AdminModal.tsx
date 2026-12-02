@@ -401,13 +401,15 @@ export function AdminModal({
       } else if (bookingStatusFilter !== 'ALL' && displayStatus !== bookingStatusFilter) {
         return false;
       }
-      if (bookingPaymentFilter === 'ACTION_REQUIRED') {
-        const needsPayment = payStatus === 'UNPAID' && displayStatus !== 'CANCELLED';
-        const needsRefund = payStatus === 'REFUND_PENDING';
-        if (!needsPayment && !needsRefund) return false;
-      } else if (bookingPaymentFilter !== 'ALL' && payStatus !== bookingPaymentFilter) {
-        return false;
-      }
+            if (bookingPaymentFilter === 'ACTION_REQUIRED') {
+              const needsPayment = payStatus === 'UNPAID' && displayStatus !== 'CANCELLED';
+              const needsRefund = payStatus === 'REFUND_PENDING';
+              if (!needsPayment && !needsRefund) return false;
+            } else if (bookingPaymentFilter === 'UNPAID') {
+              if (payStatus !== 'UNPAID' || displayStatus === 'CANCELLED') return false;
+            } else if (bookingPaymentFilter !== 'ALL' && payStatus !== bookingPaymentFilter) {
+              return false;
+            }
       return true;
     });
 
@@ -429,13 +431,15 @@ export function AdminModal({
       } else if (subStatusFilter !== 'ALL' && sub.status !== subStatusFilter) {
         return false;
       }
-      if (subPaymentFilter === 'ACTION_REQUIRED') {
-        const needsPayment = payStatus === 'UNPAID' && sub.status !== 'CANCELLED';
-        const needsRefund = payStatus === 'REFUND_PENDING';
-        if (!needsPayment && !needsRefund) return false;
-      } else if (subPaymentFilter !== 'ALL' && payStatus !== subPaymentFilter) {
-        return false;
-      }
+            if (subPaymentFilter === 'ACTION_REQUIRED') {
+              const needsPayment = payStatus === 'UNPAID' && sub.status !== 'CANCELLED';
+              const needsRefund = payStatus === 'REFUND_PENDING';
+              if (!needsPayment && !needsRefund) return false;
+            } else if (subPaymentFilter === 'UNPAID') {
+              if (payStatus !== 'UNPAID' || sub.status === 'CANCELLED') return false;
+            } else if (subPaymentFilter !== 'ALL' && payStatus !== subPaymentFilter) {
+              return false;
+            }
       return true;
     });
 
