@@ -68,12 +68,13 @@ export function subscriptionDeadlineText(
 ): string | null {
   const { deadline } = bookingPaymentWindow({
     bookingDate: sub.startDate,
-    startTime: bookingOpenTime,
+    startTime: bookingCloseTime,
     createdAt: sub.createdAt ?? paymentCreatedAt ?? null,
     paymentDeadline: sub.paymentDeadline ?? null,
   });
   return shortDeadlineText(deadline);
 }
+
 
 export function bookingDisplayStatus(booking: BookingSchedule, now: string): string {
   return booking.status === 'CONFIRMED' && bookingDateTime(booking.bookingDate, booking.endTime ?? bookingCloseTime) <= now
