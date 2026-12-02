@@ -30,13 +30,18 @@ const DEFAULT_SLOT_COORDS: Record<number, CellCoord> = {
   8: { row: 4, col: 1 },
 };
 
-export function loadFloorplan(workspaces: Workspace[]): FloorplanConfig {
-  let saved: Partial<FloorplanConfig> | null = null;
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) saved = JSON.parse(raw);
-  } catch {
-    // ignore storage errors
+export function loadFloorplan(
+  workspaces: Workspace[],
+  remoteConfig?: Partial<FloorplanConfig> | null,
+): FloorplanConfig {
+  let saved: Partial<FloorplanConfig> | null = remoteConfig ?? null;
+  if (!saved) {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) saved = JSON.parse(raw);
+    } catch {
+      // ignore storage errors
+    }
   }
 
   const desks = workspaces.filter(w => w.type === 'DESK');

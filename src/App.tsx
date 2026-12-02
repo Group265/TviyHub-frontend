@@ -12,7 +12,7 @@ import { AdminModal } from './components/AdminModal';
 import { PaymentReturn } from './components/PaymentReturn';
 import { myBookingsPath, paymentSuccessPath } from './checkout';
 import { useVenueClock } from './useVenueClock';
-import { loadFloorplan } from './floorplan';
+import { loadFloorplan, saveFloorplan, type FloorplanConfig } from './floorplan';
 
 const plans: { title: string; label: string; type: BookingType; workspaceType: 'DESK' | 'MEETING_ROOM'; reference: number; unit: string; features: string[] }[] = [
   { title: 'Погодинний', label: 'Робоче місце', type: 'HOURLY', workspaceType: 'DESK', reference: 150, unit: '/година', features: ['Бронювання від 1 до 4 годин', 'Доступ у години 09:00–19:00', 'Кава та чай', 'Бездротовий інтернет і розетки'] },
@@ -65,6 +65,7 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(hasSession());
   const [sessionError, setSessionError] = useState('');
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [remoteFloorplan, setRemoteFloorplan] = useState<Partial<FloorplanConfig> | null>(null);
   const [tariffs, setTariffs] = useState<Tariff[]>([]);
   const [uploadedPhotos, setUploadedPhotos] = useState<GalleryImageItem[]>([]);
   const [closedDays, setClosedDays] = useState<ClosedDay[]>([]);
@@ -101,12 +102,18 @@ export default function App() {
   }, [now, date, start]);
   useEffect(() => {
     let active = true; setCatalogLoading(true); setCatalogError('');
-    Promise.allSettled([api.workspaces(), api.tariffs(), api.closedDays(), api.gallery(0, 100)]).then(([spaces, prices, closed, gallery]) => {
+    Promise.allSettled([api.workspaces(), api.tariffs(), api.closedDays(), api.gallery(0, 100), api.floorplan()]).then(([spaces, prices, closed, gallery, fp]) => {
       if (!active) return;
       if (spaces.status === 'fulfilled') setWorkspaces(spaces.value);
       if (prices.status === 'fulfilled') setTariffs(prices.value);
       if (closed.status === 'fulfilled') setClosedDays(closed.value);
       if (gallery.status === 'fulfilled') setUploadedPhotos(gallery.value.content);
+      if (fp.status === 'fulfilled' && fp.value) {
+          setRemoteFloorplan(fp.value);
+          if (spaces.status === 'fulfilled') {
+            saveFloorplan(loadFloorplan(spaces.value, fp.value));
+          }
+        }
       if (spaces.status === 'rejected' && prices.status === 'rejected') {
         const reasons = new Set([errorMessage(spaces.reason, ''), errorMessage(prices.reason, '')]);
         setCatalogError(`Не вдалося завантажити місця й тарифи. ${[...reasons].filter(Boolean).join(' ')}`.trim());
@@ -149,7 +156,7 @@ export default function App() {
   const price = (workspaceType: 'DESK' | 'MEETING_ROOM', type: BookingType, fallback: number) => tariffs.find(t => t.workspaceType === workspaceType && t.bookingType === type)?.price ?? fallback;
     const room = bookableWorkspaces.find(w => w.type === 'MEETING_ROOM');
     const desks = bookableWorkspaces.filter(w => w.type === 'DESK');
-    const floorplan = loadFloorplan(workspaces);
+    const floorplan = loadFloorplan(workspaces, remoteFloorplan);
 
     const navLinks = nav.map(([id, label]) => <a key={id} href={`#${id}`} onClick={() => setMobileNav(false)}>{label}</a>);
 

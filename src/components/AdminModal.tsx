@@ -327,19 +327,23 @@ export function AdminModal({
         return;
       }
 
-      if (tab === 'workspaces') {
-        const today = new Date().toISOString().slice(0, 10);
-        const [wsRows, tariffRows, availRows] = await Promise.all([
-          api.workspaces(),
-          api.tariffs(),
-          api.availability(today, undefined, undefined, signal, true).catch(() => [] as Availability[]),
-        ]);
-        if (signal.aborted) return;
-        setWorkspaces(wsRows);
-        setTariffs(tariffRows);
-        setAvailability(Object.fromEntries(availRows.map(a => [a.id, a.isAvailable])));
-        return;
-      }
+            if (tab === 'workspaces') {
+              const today = new Date().toISOString().slice(0, 10);
+              const [wsRows, tariffRows, availRows, remoteFp] = await Promise.all([
+                api.workspaces(),
+                api.tariffs(),
+                api.availability(today, undefined, undefined, signal, true).catch(() => [] as Availability[]),
+                api.floorplan().catch(() => null),
+              ]);
+              if (signal.aborted) return;
+              setWorkspaces(wsRows);
+              setTariffs(tariffRows);
+              setAvailability(Object.fromEntries(availRows.map(a => [a.id, a.isAvailable])));
+              const mergedFp = loadFloorplan(wsRows, remoteFp);
+              setFloorplan(mergedFp);
+              saveFloorplan(mergedFp);
+              return;
+            }
 
       if (tab === 'tariffs') {
         const tariffRows = await api.tariffs();
@@ -649,6 +653,11 @@ export function AdminModal({
         setNotice(`Неробочий день ${confirm.date} скасовано.`);
       } else if (confirm.type === 'deleteWorkspace') {
         await api.deleteWorkspace(confirm.workspace.id);
+        if (floorplan.desks[confirm.workspace.id]) {
+               const nextDesks = { ...floorplan.desks };
+               delete nextDesks[confirm.workspace.id];
+               await persistFloorplan({ ...floorplan, desks: nextDesks });
+             }
         setNotice(`Робоче місце «${confirm.workspace.name}» видалено.`);
       } else if (confirm.type === 'deleteTariff') {
         await api.deleteTariff(confirm.tariff.id);
@@ -717,6 +726,17 @@ export function AdminModal({
       setBusy(false);
     }
   }
+  async function persistFloorplan(next: FloorplanConfig) {
+    setFloorplan(next);
+    saveFloorplan(next);
+    try {
+      await api.saveFloorplan(next);
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err, 'Не вдалося зберегти схему залу на сервері.'));
+    }
+  }
+
   function updateGridSize(nextRows: number, nextCols: number) {
     const rows = Math.max(2, Math.min(10, nextRows));
     const cols = Math.max(2, Math.min(8, nextCols));
@@ -731,9 +751,7 @@ export function AdminModal({
     }
     setError('');
     const updated: FloorplanConfig = { ...floorplan, rows, cols };
-    setFloorplan(updated);
-    saveFloorplan(updated);
-    onChanged();
+    void persistFloorplan(updated);
   }
 
   function handleAdminCellClick(row: number, col: number) {
@@ -750,11 +768,9 @@ export function AdminModal({
       } else {
         next.desks[selectedMapItem] = { row, col };
       }
-      setFloorplan(next);
-      saveFloorplan(next);
       setSelectedMapItem(null);
       setNotice('Позицію на схемі оновлено.');
-      onChanged();
+      void persistFloorplan(next);
       return;
     }
 
@@ -784,9 +800,7 @@ export function AdminModal({
         if (placed) break;
       }
     }
-    setFloorplan(next);
-    saveFloorplan(next);
-    onChanged();
+    void persistFloorplan(next);
   }
 
   function openWorkspaceModal(mode: 'create' | 'edit', item?: Workspace, presetCoord?: CellCoord) {
@@ -813,8 +827,7 @@ export function AdminModal({
             ...floorplan,
             desks: { ...floorplan.desks, [workspaceModal.item.id]: wsCoord },
           };
-          setFloorplan(next);
-          saveFloorplan(next);
+          await persistFloorplan(next);
         }
         setNotice(`Робоче місце «${finalName}» оновлено.`);
       } else {
@@ -824,8 +837,7 @@ export function AdminModal({
             ...floorplan,
             desks: { ...floorplan.desks, [created.id]: wsCoord },
           };
-          setFloorplan(next);
-          saveFloorplan(next);
+          await persistFloorplan(next);
         }
         setNotice(`Робоче місце «${finalName}» створено.`);
       }
