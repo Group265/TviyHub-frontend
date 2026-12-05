@@ -55,6 +55,27 @@ export function paymentDeadlineText(deadline: string): string {
   return `Сплатіть до ${date.split('-').reverse().join('.')} о ${time.endsWith(':00') ? time.slice(0, 5) : time} за Київським часом.`;
 }
 
+export function shortDeadlineText(deadline: string | null | undefined): string | null {
+  if (!deadline) return null;
+  const [date, time] = deadline.split('T');
+  if (!date || !time) return null;
+  return `до ${date.split('-').reverse().join('.')} ${time.slice(0, 5)}`;
+}
+
+export function subscriptionDeadlineText(
+  sub: Pick<Subscription, 'startDate' | 'createdAt' | 'paymentDeadline'>,
+  paymentCreatedAt?: string | null,
+): string | null {
+  const { deadline } = bookingPaymentWindow({
+    bookingDate: sub.startDate,
+    startTime: bookingCloseTime,
+    createdAt: sub.createdAt ?? paymentCreatedAt ?? null,
+    paymentDeadline: sub.paymentDeadline ?? null,
+  });
+  return shortDeadlineText(deadline);
+}
+
+
 export function bookingDisplayStatus(booking: BookingSchedule, now: string): string {
   return booking.status === 'CONFIRMED' && bookingDateTime(booking.bookingDate, booking.endTime ?? bookingCloseTime) <= now
     ? 'COMPLETED'
@@ -73,9 +94,24 @@ export function canCancelBooking(booking: BookingSchedule, now: string): boolean
 export function isCurrentSubscription(subscription: Pick<Subscription, 'status' | 'endDate'>, today: string): boolean {
   return (subscription.status === 'ACTIVE' || subscription.status === 'PENDING_PAYMENT') && subscription.endDate >= today;
 }
-export function canUserCancelSubscription(subscription: Pick<Subscription, 'status' | 'startDate'>, now: string): boolean {
-  const canCancelStatus = subscription.status === 'ACTIVE' || subscription.status === 'PENDING_PAYMENT';
-  return canCancelStatus && bookingDateTime(followingDay(now.slice(0, 10)), now.slice(11)) < bookingDateTime(subscription.startDate, bookingOpenTime);
+
+export function canUserCancelSubscription(
+  subscription: Pick<Subscription, 'status' | 'startDate' | 'createdAt' | 'paymentDeadline'>,
+  now: string,
+): boolean {
+  if (subscription.status === 'PENDING_PAYMENT') {
+    const { deadline } = bookingPaymentWindow({
+      bookingDate: subscription.startDate,
+      startTime: bookingCloseTime,
+      createdAt: subscription.createdAt ?? null,
+      paymentDeadline: subscription.paymentDeadline ?? null,
+    });
+    return !deadline || now < deadline;
+  }
+  if (subscription.status === 'ACTIVE') {
+    return bookingDateTime(followingDay(now.slice(0, 10)), now.slice(11)) < bookingDateTime(subscription.startDate, bookingOpenTime);
+  }
+  return false;
 }
 
 export function canAdminCancelSubscription(subscription: Pick<Subscription, 'status'>): boolean {
@@ -97,25 +133,34 @@ export function bookingValidation(date: string, start: string, hours: number, ty
   if (date < venueToday(now)) return 'Оберіть сьогоднішню або майбутню дату.';
   if (type === 'SUBSCRIPTION') return null;
   if (isWeekend(date)) return 'Бронювання на вихідних недоступне. Оберіть будній день.';
+  if (type === 'HALF_DAY' && !((start === '09:00' || start === '14:00') && hours === 5)) {
+    return 'Оберіть першу (09:00–14:00) або другу (14:00–19:00) половину дня.';
+  }
   if (type === 'HOURLY' && (!/^\d{2}:00$/.test(start) || hours < 1 || hours > 4 || !Number.isInteger(hours) || Number(start.slice(0,2)) < 9 || Number(start.slice(0,2)) + hours > 19)) return 'Оберіть від 1 до 4 годин у межах 09:00–19:00.';
   if (date === venueToday(now) && (type === 'DAILY' ? '09:00:00' : `${start}:00`) <= venueTime(now)) return type === 'DAILY' ? 'Повний день починається о 09:00. Оберіть майбутній день або погодинне бронювання.' : 'Цей час уже минув або розпочався. Оберіть майбутню годину за Київським часом.';
   return null;
 }
-export function bookingPayload(workspaceId: number, type: 'HOURLY' | 'DAILY', date: string, start: string, hours: number): BookingRequest {
-  return { workspaceId, bookingType: type, bookingDates: [date], ...(type === 'HOURLY' ? { startTime: start, endTime: endTime(start,hours) } : {}) };
+export function bookingPayload(workspaceId: number, type: 'HOURLY' | 'HALF_DAY' | 'DAILY', date: string, start: string, hours: number): BookingRequest {
+  return {
+    workspaceId,
+    bookingType: type,
+    bookingDates: [date],
+    ...(type === 'HOURLY' || type === 'HALF_DAY' ? { startTime: start, endTime: endTime(start, hours) } : {}),
+  };
 }
-export function displayWorkspace(workspace: Omit<Workspace, 'type'> & { type?: Workspace['type'] }): string {
-  const name = workspace.name.trim();
-  const number = /(?:^|[^\d])(\d+)$/.exec(name)?.[1];
-  if (workspace.type === 'MEETING_ROOM' || /^meeting[ _-]+room\b/i.test(name)) {
-    return number ? `Переговорна кімната №${number}` : 'Переговорна кімната';
-  }
-  if (number) return `Робоче місце №${number}`;
-  return name && !/\p{Script=Latin}/u.test(name) ? name : `Робоче місце №${workspace.id}`;
+export function workspaceSlotNumber(workspace: Pick<Workspace, 'id' | 'name'>): number {
+  const match = /(?:^|[^\d])(\d+)$/.exec(workspace.name.trim());
+  return match ? Number(match[1]) : workspace.id;
 }
 
-export function isRetiredWorkspace(workspace: Workspace): boolean {
-  return workspace.type === 'DESK' && displayWorkspace(workspace) === 'Робоче місце №6';
+export function displayWorkspace(workspace: Omit<Workspace, 'type'> & { type?: Workspace['type'] }): string {
+  const name = workspace.name.trim();
+  if (name) return name;
+  return workspace.type === 'MEETING_ROOM' ? 'Переговорна кімната' : `Робоче місце №${workspace.id}`;
+}
+
+export function isRetiredWorkspace(_workspace: Workspace): boolean {
+  return false;
 }
 
 export const money = (value: number) => `${new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 }).format(Number(value))} грн`;
@@ -127,7 +172,12 @@ const statusLabels = new Map([
 ]);
 export const statusText = (status: string | null | undefined) => status ? statusLabels.get(status) ?? 'Невідомий статус' : '—';
 
-const bookingTypeLabels: Record<BookingType, string> = { HOURLY: 'Погодинне', DAILY: 'На весь день', SUBSCRIPTION: 'Абонемент' };
+const bookingTypeLabels: Record<BookingType, string> = {
+  HOURLY: 'Погодинне',
+  HALF_DAY: 'Півдня',
+  DAILY: 'На весь день',
+  SUBSCRIPTION: 'Абонемент',
+};
 export const bookingTypeText = (type: BookingType) => bookingTypeLabels[type] ?? 'Невідомий формат';
 
 const roleLabels: Record<User['role'], string> = { ADMIN: 'Адміністратор', USER: 'Користувач' };

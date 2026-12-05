@@ -42,12 +42,36 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
   const choices = workspaces.filter(w => type === 'HOURLY' || w.type === 'DESK');
   const workspace = choices.find(w => w.id === workspaceId);
   const validation = bookingValidation(date, start, hours, type, now);
-  const payload = useMemo(() => workspace ? bookingPayload(workspace.id, type === 'DAILY' ? 'DAILY' : 'HOURLY', date, start, hours) : null, [workspace?.id, type, date, start, hours]);
+  const payload = useMemo(() => workspace ? bookingPayload(workspace.id, type === 'SUBSCRIPTION' ? 'DAILY' : type, date, start, hours) : null, [workspace?.id, type, date, start, hours]);
   // Never reuse a quote for another desk or time, even during the render before an effect runs.
   const quoteKey = JSON.stringify([workspace?.id, type, date, start, hours]);
   const price = quote?.key === quoteKey ? quote.price : null;
   const available = quote?.key === quoteKey ? quote.available : null;
   const monthlyTariff = tariffs.find(t => t.workspaceType === 'DESK' && t.bookingType === 'SUBSCRIPTION');
+    const targetWorkspaceType = workspace?.type ?? 'DESK';
+    const availableBookingTypes = useMemo(() => {
+      const active = new Set(
+        tariffs.filter(t => t.workspaceType === targetWorkspaceType).map(t => t.bookingType),
+      );
+      if (active.size === 0) {
+        return new Set<BookingType>(
+          targetWorkspaceType === 'MEETING_ROOM' ? ['HOURLY'] : ['HOURLY', 'DAILY', 'SUBSCRIPTION'],
+        );
+      }
+      return active;
+    }, [tariffs, targetWorkspaceType]);
+
+    useEffect(() => {
+      if (!availableBookingTypes.has(type)) {
+        const fallback = (['HOURLY', 'HALF_DAY', 'DAILY', 'SUBSCRIPTION'] as BookingType[]).find(t =>
+          availableBookingTypes.has(t),
+        );
+        if (fallback && fallback !== type) {
+          setType(fallback);
+          if (fallback === 'HOURLY' && hours > 4) setHours(1);
+        }
+      }
+    }, [availableBookingTypes, type, hours]);
   useEffect(() => {
     if (success) return;
     setQuote(null); setError('');
@@ -107,8 +131,8 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
         }
         const booking = created[0];
         setSuccess(created.length === 1
-          ? `Бронювання №${booking.id}: ${displayWorkspace(workspace)}. ${date}, ${type === 'DAILY' ? '09:00–19:00' : `${start}–${endTime(start, hours)}`}. ${statusText(booking.status)}.`
-          : `Створено бронювання №${created.map(item => item.id).join(', №')}.`);
+            ? `Бронювання №${booking.id}: ${displayWorkspace(workspace)}. ${date}, ${type === 'DAILY' ? '09:00–19:00' : type === 'HALF_DAY' ? `${start}–${endTime(start, 5)}` : `${start}–${endTime(start, hours)}`}. ${statusText(booking.status)}.`
+            : `Створено бронювання №${created.map(item => item.id).join(', №')}.`);
       }
       setPayment(createdPayment);
       onCreated();
@@ -172,13 +196,66 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
           <optgroup label="Робочі столи">{choices.filter(w => w.type === 'DESK').map(w => <option key={w.id} value={w.id}>{displayWorkspace(w)}</option>)}</optgroup>
           {type === 'HOURLY' && choices.some(w => w.type === 'MEETING_ROOM') && <optgroup label="Переговорна">{choices.filter(w => w.type === 'MEETING_ROOM').map(w => <option key={w.id} value={w.id}>{displayWorkspace(w)}</option>)}</optgroup>}
         </select></label>
-        <label>Формат<select disabled={busy} value={type} onChange={e => setType(e.target.value as BookingType)}><option value="HOURLY">Погодинний</option><option value="DAILY" disabled={workspace?.type === 'MEETING_ROOM'}>Повний день</option>{user.role === 'USER' && <option value="SUBSCRIPTION" disabled={workspace?.type === 'MEETING_ROOM'}>Місячний абонемент</option>}</select></label>
+                <label>Формат<select disabled={busy} value={type} onChange={e => {
+                          const nextType = e.target.value as BookingType;
+                          setType(nextType);
+                          if (nextType === 'HALF_DAY') {
+                            const firstValid = !bookingValidation(date, '09:00', 5, 'HALF_DAY', now) ? '09:00' : '14:00';
+                            setStart(firstValid);
+                            setHours(5);
+                          } else if (nextType === 'HOURLY' && hours > 4) {
+                            setHours(1);
+                          }
+                        }}>
+                          {availableBookingTypes.has('HOURLY') && <option value="HOURLY">Погодинний</option>}
+                          {availableBookingTypes.has('HALF_DAY') && <option value="HALF_DAY">Півдня (5 год.)</option>}
+                          {availableBookingTypes.has('DAILY') && <option value="DAILY">Повний день</option>}
+                          {user.role === 'USER' && availableBookingTypes.has('SUBSCRIPTION') && <option value="SUBSCRIPTION">Місячний абонемент</option>}
+                        </select></label>
         <label>{type === 'SUBSCRIPTION' ? 'Початок абонемента' : 'Дата'}<input type="date" required disabled={busy} min={venueToday(now)} value={date} onChange={e => setDate(e.target.value)} /></label>
+                {type === 'HALF_DAY' && (
+                  <label>
+                    Зміна (5 годин)
+                    <select
+                      disabled={busy}
+                      value={start}
+                      onChange={e => {
+                        setStart(e.target.value);
+                        setHours(5);
+                      }}
+                    >
+                      <option value="09:00" disabled={!!bookingValidation(date, '09:00', 5, 'HALF_DAY', now)}>
+                        Перша половина дня (09:00 – 14:00)
+                      </option>
+                      <option value="14:00" disabled={!!bookingValidation(date, '14:00', 5, 'HALF_DAY', now)}>
+                        Друга половина дня (14:00 – 19:00)
+                      </option>
+                    </select>
+                  </label>
+                )}
         {type === 'HOURLY' && <div className="form-row"><label>Початок<select disabled={busy} value={start} onChange={e => setStart(e.target.value)}>{Array.from({ length: 10 }, (_, i) => `${String(i + 9).padStart(2, '0')}:00`).map(t => <option key={t} disabled={!!bookingValidation(date, t, 1, 'HOURLY', now)}>{t}</option>)}</select></label><label>Тривалість<select disabled={busy} value={hours} onChange={e => setHours(Number(e.target.value))}>{[1, 2, 3, 4].map(h => <option key={h} value={h} disabled={!!bookingValidation(date, start, h, 'HOURLY', now)}>{h} год.</option>)}</select></label></div>}
         <div className="form-row"><label>Ім’я<input value={user.name} readOnly /></label><label>Номер телефону<input value={user.phone || 'Не вказано'} readOnly /></label></div>
         {workspace?.type === 'MEETING_ROOM' && <p className="muted">Переговорна кімната доступна лише для погодинного бронювання.</p>}
         {type === 'SUBSCRIPTION' && <p className="muted">Один календарний місяць. Наявність місця на весь період перевіряється під час оформлення.</p>}
-        {validation && <Alert>{validation}{type === 'HOURLY' && <> <button type="button" disabled={busy} className="text-button" onClick={() => { const slot = nextBookingSlot(); setDate(slot.date); setStart(slot.start); setHours(1); }}>Обрати найближчий час</button></>}</Alert>}{error && <Alert>{error}</Alert>}
+                {validation && <Alert>{validation}{(type === 'HOURLY' || type === 'HALF_DAY') && <> <button type="button" disabled={busy} className="text-button" onClick={() => {
+                  if (type === 'HALF_DAY') {
+                    if (!bookingValidation(date, '14:00', 5, 'HALF_DAY', now)) {
+                      setStart('14:00');
+                      setHours(5);
+                    } else {
+                      const slot = nextBookingSlot();
+                      setDate(slot.date);
+                      setStart('09:00');
+                      setHours(5);
+                    }
+                  } else {
+                    const slot = nextBookingSlot();
+                    setDate(slot.date);
+                    setStart(slot.start);
+                    setHours(1);
+                  }
+                }}>Обрати найближчий час</button></>}</Alert>}
+            {error && <Alert>{error}</Alert>}
         {!workspace && <p className="muted" role="status">Оберіть місце зі списку, щоб перевірити наявність і вартість.</p>}
         {available === false && !error && <Alert>Місце недоступне у вибраний час. Оберіть інше місце, дату або час.</Alert>}
         <div className="booking-total"><div><small>Разом до сплати:</small><strong>{checking ? 'Уточнюємо…' : price === null ? '—' : money(price)}</strong></div></div>
