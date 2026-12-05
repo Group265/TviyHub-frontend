@@ -343,15 +343,12 @@ export function AdminModal({
     async function load() {
       if (tab === 'users') {
         const [usersPage, allBookings] = await Promise.all([
-          loadedEntitiesRef.current.has(cacheKey) && users
-            ? Promise.resolve(users)
-            : api.adminUsers(page, userSearch, 'recent', signal, pageSize),
+          api.adminUsers(page, userSearch, 'recent', signal, pageSize),
           getBookings(),
         ]);
         if (signal.aborted) return;
         setUsers(usersPage);
         setBookings(allBookings);
-        loadedEntitiesRef.current.add(cacheKey);
         return;
       }
 
