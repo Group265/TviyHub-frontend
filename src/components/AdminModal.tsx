@@ -191,6 +191,19 @@ export function AdminModal({
   const [bookingSort, setBookingSort] = useState<{ key: 'date' | 'amount'; dir: SortDir } | null>(null);
   const [subSort, setSubSort] = useState<{ key: 'endDate'; dir: SortDir } | null>(null);
   const [paymentSort, setPaymentSort] = useState<{ key: 'date' | 'amount'; dir: SortDir } | null>(null);
+  const [userSearchInput, setUserSearchInput] = useState('');
+  const [userSearch, setUserSearch] = useState('');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const trimmed = userSearchInput.trim();
+      setUserSearch(prev => {
+        if (prev !== trimmed) setPage(0);
+        return trimmed;
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [userSearchInput]);
 
   function toggleSort<K extends string>(
     current: { key: K; dir: SortDir } | null,
@@ -267,7 +280,7 @@ export function AdminModal({
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const cacheKey = tab === 'users' ? `users:${page}` : tab;
+    const cacheKey = tab === 'users' ? `users:${page}:${userSearch}` : tab;
     const isInitialLoad = !loadedEntitiesRef.current.has(cacheKey);
 
     if (isInitialLoad) {
@@ -279,41 +292,41 @@ export function AdminModal({
       loadedEntitiesRef.current.has('bookings')
         ? Promise.resolve(bookings)
         : api.bookings(signal).then(res => {
-            if (!signal.aborted) loadedEntitiesRef.current.add('bookings');
-            return res;
-          });
+          if (!signal.aborted) loadedEntitiesRef.current.add('bookings');
+          return res;
+        });
 
     const getPayments = () =>
       loadedEntitiesRef.current.has('payments')
         ? Promise.resolve(payments)
         : api.adminPayments(signal).then(res => {
-            if (!signal.aborted) loadedEntitiesRef.current.add('payments');
-            return res;
-          });
+          if (!signal.aborted) loadedEntitiesRef.current.add('payments');
+          return res;
+        });
 
     const getSubscriptions = () =>
       loadedEntitiesRef.current.has('subscriptions')
         ? Promise.resolve(subscriptions)
         : api.adminSubscriptions(signal).then(res => {
-            if (!signal.aborted) loadedEntitiesRef.current.add('subscriptions');
-            return res;
-          });
+          if (!signal.aborted) loadedEntitiesRef.current.add('subscriptions');
+          return res;
+        });
 
     const getTariffs = () =>
       loadedEntitiesRef.current.has('tariffs')
         ? Promise.resolve(tariffs)
         : api.tariffs().then(res => {
-            if (!signal.aborted) loadedEntitiesRef.current.add('tariffs');
-            return res;
-          });
+          if (!signal.aborted) loadedEntitiesRef.current.add('tariffs');
+          return res;
+        });
 
     const getWorkspaces = () =>
       loadedEntitiesRef.current.has('workspaces')
         ? Promise.resolve(workspaces)
         : api.workspaces().then(res => {
-            if (!signal.aborted) loadedEntitiesRef.current.add('workspaces');
-            return res;
-          });
+          if (!signal.aborted) loadedEntitiesRef.current.add('workspaces');
+          return res;
+        });
 
     async function fetchMissingClients(ids: number[]) {
       const missingIds = Array.from(new Set(ids)).filter(id => id && !clientsRef.current[id]);
@@ -332,7 +345,7 @@ export function AdminModal({
         const [usersPage, allBookings] = await Promise.all([
           loadedEntitiesRef.current.has(cacheKey) && users
             ? Promise.resolve(users)
-            : api.adminUsers(page, '', 'recent', signal, pageSize),
+            : api.adminUsers(page, userSearch, 'recent', signal, pageSize),
           getBookings(),
         ]);
         if (signal.aborted) return;
@@ -450,7 +463,7 @@ export function AdminModal({
       });
 
     return () => controller.abort();
-  }, [tab, page, revision]);
+  }, [tab, page, userSearch, revision]);
 
 
   const bookingPayments = useMemo(
@@ -695,6 +708,8 @@ export function AdminModal({
     setError('');
     setNotice('');
     setConfirm(null);
+    setUserSearchInput('');
+    setUserSearch('');
   }
   function ask(action: Action) {
     setError('');
@@ -1090,54 +1105,84 @@ export function AdminModal({
         </button>
       </div>
 
-      {!loading && !loadError && tab === 'bookings' && (
+      {!loadError && tab === 'users' && (
         <div className="admin-filters">
-          <label>
-            Статус бронювання
-            <select
-              value={bookingStatusFilter}
-              onChange={e => {
-                setBookingStatusFilter(e.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="UPCOMING">Майбутні / активні</option>
-              <option value="ALL">Всі статуси</option>
-              <option value="COMPLETED">Завершено</option>
-              <option value="CANCELLED">Скасовано</option>
-            </select>
+          <label style={{ flex: 1, minWidth: 260 }}>
+            Пошук користувача
+            <input
+              type="search"
+              value={userSearchInput}
+              placeholder="Ім’я, email або телефон…"
+              onChange={e => setUserSearchInput(e.target.value)}
+            />
           </label>
 
-          <label>
-            Статус оплати
-            <select
-              value={bookingPaymentFilter}
-              onChange={e => handleBookingPaymentFilterChange(e.target.value)}
-            >
-              <option value="ALL">Всі оплати</option>
-              <option value="ACTION_REQUIRED">Потребують дій (Не сплачено / Повернення)</option>
-              <option value="PAID">Сплачено</option>
-              <option value="UNPAID">Не сплачено</option>
-              <option value="REFUND_PENDING">Очікує повернення</option>
-              <option value="REFUNDED">Повернено</option>
-            </select>
-          </label>
-
-          {(bookingStatusFilter !== 'UPCOMING' || bookingPaymentFilter !== 'ALL') && (
+          {userSearchInput && (
             <button
               type="button"
               className="text-button muted-link reset-filters-btn"
               onClick={() => {
-                setBookingStatusFilter('UPCOMING');
-                setBookingPaymentFilter('ALL');
+                setUserSearchInput('');
+                setUserSearch('');
                 setPage(0);
               }}
             >
-              Скинути фільтри
+              Очистити пошук
             </button>
           )}
         </div>
-      )}
+      )
+      }
+
+      {
+        !loading && !loadError && tab === 'bookings' && (
+          <div className="admin-filters">
+            <label>
+              Статус бронювання
+              <select
+                value={bookingStatusFilter}
+                onChange={e => {
+                  setBookingStatusFilter(e.target.value);
+                  setPage(0);
+                }}
+              >
+                <option value="UPCOMING">Майбутні / активні</option>
+                <option value="ALL">Всі статуси</option>
+                <option value="COMPLETED">Завершено</option>
+                <option value="CANCELLED">Скасовано</option>
+              </select>
+            </label>
+
+            <label>
+              Статус оплати
+              <select
+                value={bookingPaymentFilter}
+                onChange={e => handleBookingPaymentFilterChange(e.target.value)}
+              >
+                <option value="ALL">Всі оплати</option>
+                <option value="ACTION_REQUIRED">Потребують дій (Не сплачено / Повернення)</option>
+                <option value="PAID">Сплачено</option>
+                <option value="UNPAID">Не сплачено</option>
+                <option value="REFUND_PENDING">Очікує повернення</option>
+                <option value="REFUNDED">Повернено</option>
+              </select>
+            </label>
+
+            {(bookingStatusFilter !== 'UPCOMING' || bookingPaymentFilter !== 'ALL') && (
+              <button
+                type="button"
+                className="text-button muted-link reset-filters-btn"
+                onClick={() => {
+                  setBookingStatusFilter('UPCOMING');
+                  setBookingPaymentFilter('ALL');
+                  setPage(0);
+                }}
+              >
+                Скинути фільтри
+              </button>
+            )}
+          </div>
+        )}
 
       {!loading && !loadError && tab === 'subscriptions' && (
         <div className="admin-filters">
