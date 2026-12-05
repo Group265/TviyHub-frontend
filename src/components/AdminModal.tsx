@@ -236,31 +236,58 @@ export function AdminModal({
     if (confirm) backButton.current?.focus();
   }, [confirm]);
 
+    const loadedTabsRef = useRef<Set<string>>(new Set());
+  const clientsRef = useRef<Record<number, AdminUser>>({});
+  clientsRef.current = clients;
+
+  useEffect(() => {
+    loadedTabsRef.current.clear();
+  }, [revision]);
+
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setLoading(true);
+    const cacheKey = tab === 'users' ? `users:${page}` : tab;
+    const isInitialLoad = !loadedTabsRef.current.has(cacheKey);
+
+    if (isInitialLoad) {
+      setLoading(true);
+    }
     setLoadError('');
+
+    async function fetchMissingClients(ids: number[]) {
+      const missingIds = Array.from(new Set(ids)).filter(id => id && !clientsRef.current[id]);
+      if (missingIds.length === 0) return;
+      const fetched = await api.adminClients(missingIds, signal);
+      if (!signal.aborted && fetched.length > 0) {
+        setClients(prev => ({
+          ...prev,
+          ...Object.fromEntries(fetched.map(u => [u.id, u])),
+        }));
+      }
+    }
 
     async function load() {
       if (tab === 'users') {
         const [usersPage, allBookings] = await Promise.all([
           api.adminUsers(page, '', 'recent', signal, pageSize),
-          api.bookings(signal),
+          bookings.length > 0 && !isInitialLoad ? Promise.resolve(bookings) : api.bookings(signal),
         ]);
         if (signal.aborted) return;
         setUsers(usersPage);
         setBookings(allBookings);
+        loadedTabsRef.current.add(cacheKey);
         return;
       }
 
       if (tab === 'bookings') {
         const [rows, transactions] = await Promise.all([api.bookings(signal), api.adminPayments(signal)]);
-        const clientRows = await api.adminClients(rows.map(item => item.userId), signal);
         if (signal.aborted) return;
         setBookings(rows);
         setPayments(transactions);
-        setClients(Object.fromEntries(clientRows.map(u => [u.id, u])));
+        loadedTabsRef.current.add(cacheKey);
+        setLoading(false);
+        await fetchMissingClients(rows.map(item => item.userId));
         return;
       }
 
@@ -268,16 +295,17 @@ export function AdminModal({
         const [subRows, transactions, tariffRows, wsRows] = await Promise.all([
           api.adminSubscriptions(signal),
           api.adminPayments(signal),
-          api.tariffs(),
-          api.workspaces(),
+          tariffs.length > 0 ? Promise.resolve(tariffs) : api.tariffs(),
+          workspaces.length > 0 ? Promise.resolve(workspaces) : api.workspaces(),
         ]);
-        const clientRows = await api.adminClients(subRows.map(item => item.userId), signal);
         if (signal.aborted) return;
         setSubscriptions(subRows);
         setPayments(transactions);
         setTariffs(tariffRows);
         setWorkspaces(wsRows);
-        setClients(Object.fromEntries(clientRows.map(u => [u.id, u])));
+        loadedTabsRef.current.add(cacheKey);
+        setLoading(false);
+        await fetchMissingClients(subRows.map(item => item.userId));
         return;
       }
 
@@ -287,16 +315,16 @@ export function AdminModal({
           api.bookings(signal),
           api.adminSubscriptions(signal),
         ]);
-        const userIds = [
-          ...bookingRows.map(b => b.userId),
-          ...subRows.map(s => s.userId),
-        ];
-        const clientRows = await api.adminClients(userIds, signal);
         if (signal.aborted) return;
         setPayments(transactions);
         setBookings(bookingRows);
         setSubscriptions(subRows);
-        setClients(Object.fromEntries(clientRows.map(u => [u.id, u])));
+        loadedTabsRef.current.add(cacheKey);
+        setLoading(false);
+        await fetchMissingClients([
+          ...bookingRows.map(b => b.userId),
+          ...subRows.map(s => s.userId),
+        ]);
         return;
       }
 
@@ -304,6 +332,7 @@ export function AdminModal({
         const days = await api.closedDays(signal);
         if (signal.aborted) return;
         setClosedDays(days);
+        loadedTabsRef.current.add(cacheKey);
         return;
       }
 
@@ -311,13 +340,14 @@ export function AdminModal({
         const today = new Date().toISOString().slice(0, 10);
         const [wsRows, tariffRows, availRows] = await Promise.all([
           api.workspaces(),
-          api.tariffs(),
+          tariffs.length > 0 ? Promise.resolve(tariffs) : api.tariffs(),
           api.availability(today, undefined, undefined, signal, true).catch(() => [] as Availability[]),
         ]);
         if (signal.aborted) return;
         setWorkspaces(wsRows);
         setTariffs(tariffRows);
         setAvailability(Object.fromEntries(availRows.map(a => [a.id, a.isAvailable])));
+        loadedTabsRef.current.add(cacheKey);
         return;
       }
 
@@ -325,24 +355,32 @@ export function AdminModal({
         const tariffRows = await api.tariffs();
         if (signal.aborted) return;
         setTariffs(tariffRows);
+        loadedTabsRef.current.add(cacheKey);
+        return;
       }
+
       if (tab === 'gallery') {
         const res = await api.gallery(0, 100, signal);
         if (signal.aborted) return;
         setGalleryImages(res.content);
+        loadedTabsRef.current.add(cacheKey);
         return;
       }
     }
+
     load()
       .catch(err => {
         if (signal.aborted) return;
-        setLoadError(errorMessage(err, 'Не вдалося завантажити дані адмін-панелі.'));
+        if (isInitialLoad) {
+          setLoadError(errorMessage(err, 'Не вдалося завантажити дані адмін-панелі.'));
+        }
       })
       .finally(() => {
         if (!signal.aborted) setLoading(false);
       });
     return () => controller.abort();
   }, [tab, page, revision]);
+
   const bookingPayments = useMemo(
     () => new Map(payments.filter(p => p.bookingId != null).map(p => [p.bookingId!, p])),
     [payments],
