@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type FormEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useId, useRef, type FormEvent, type ReactNode } from 'react';
 import assets from '../assets.json';
 import { requiredFieldMessage } from '../api/errors';
 
@@ -47,7 +47,7 @@ export function Modal({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
     const previous = document.body.style.overflow;

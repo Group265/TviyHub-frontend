@@ -3,7 +3,7 @@ import assets from './assets.json';
 import { api, galleryImageUrl } from './api';
 import { ApiError, errorMessage, hasSession } from './api/client';
 import type { Availability, BookingType, ClosedDay, GalleryImageItem, HistoryItem, Tariff, User, Workspace } from './api/types';
-import { bookingCloseTime, bookingOpenTime, bookingValidation, displayWorkspace, endTime, isRetiredWorkspace, isWeekend, money, nextBookingSlot, venueTime, venueToday } from './booking';
+import { bookingCloseTime, bookingOpenTime, bookingValidation, displayWorkspace, endTime, isRetiredWorkspace, isWeekend, money, nextBookingSlot, venueTime, venueToday, workspaceSlotNumber } from './booking';
 import { Alert, Icon, Logo, Modal, SectionTitle } from './components/ui';
 import { AuthModal } from './components/AuthModal';
 import { BookingModal } from './components/BookingModal';
@@ -12,9 +12,11 @@ import { AdminModal } from './components/AdminModal';
 import { PaymentReturn } from './components/PaymentReturn';
 import { myBookingsPath, paymentSuccessPath } from './checkout';
 import { useVenueClock } from './useVenueClock';
+import { loadFloorplan, saveFloorplan, type FloorplanConfig } from './floorplan';
 
 const plans: { title: string; label: string; type: BookingType; workspaceType: 'DESK' | 'MEETING_ROOM'; reference: number; unit: string; features: string[] }[] = [
   { title: 'Погодинний', label: 'Робоче місце', type: 'HOURLY', workspaceType: 'DESK', reference: 150, unit: '/година', features: ['Бронювання від 1 до 4 годин', 'Доступ у години 09:00–19:00', 'Кава та чай', 'Бездротовий інтернет і розетки'] },
+  { title: 'Пів дня', label: 'Робоче місце', type: 'HALF_DAY', workspaceType: 'DESK', reference: 350, unit: '/пів дня', features: ['5 годин (09:00–14:00 або 14:00–19:00)', 'Кава та чай', 'Бездротовий інтернет і розетки'] },
   { title: 'Денний', label: 'Робоче місце', type: 'DAILY', workspaceType: 'DESK', reference: 500, unit: '/день', features: ['Повний день (09:00–19:00)', 'Зона відпочинку', 'Зона для кави', 'Бездротовий інтернет і розетки'] },
   { title: 'Місячний', label: 'Абонемент', type: 'SUBSCRIPTION', workspaceType: 'DESK', reference: 3500, unit: '/місяць', features: ['Персональне місце', 'Доступ у години 09:00–19:00', 'Зона для кави', 'Бездротовий інтернет і розетки'] },
   { title: 'Переговорна', label: 'Окрема кімната', type: 'HOURLY', workspaceType: 'MEETING_ROOM', reference: 200, unit: '/година', features: ['Лише погодинна оренда', 'Доступ у години 09:00–19:00', 'Приватність для команди', 'Бездротовий інтернет і розетки'] },
@@ -64,7 +66,9 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(hasSession());
   const [sessionError, setSessionError] = useState('');
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [remoteFloorplan, setRemoteFloorplan] = useState<Partial<FloorplanConfig> | null>(null);
   const [tariffs, setTariffs] = useState<Tariff[]>([]);
+  const [tariffsLoaded, setTariffsLoaded] = useState(false);
   const [uploadedPhotos, setUploadedPhotos] = useState<GalleryImageItem[]>([]);
   const [closedDays, setClosedDays] = useState<ClosedDay[]>([]);
   const [catalogError, setCatalogError] = useState('');
@@ -94,18 +98,29 @@ export default function App() {
     : null;
 
   useEffect(() => {
+    const refreshAfterReturn = (event: PageTransitionEvent) => { if (event.persisted) setRevision(value => value + 1); };
+    window.addEventListener('pageshow', refreshAfterReturn);
+    return () => window.removeEventListener('pageshow', refreshAfterReturn);
+  }, []);
+  useEffect(() => {
     if (date < venueToday(now) || (date === venueToday(now) && start <= venueTime(now).slice(0, 5))) {
       const next = nextBookingSlot(now); setDate(next.date); setStart(next.start);
     }
   }, [now, date, start]);
   useEffect(() => {
     let active = true; setCatalogLoading(true); setCatalogError('');
-    Promise.allSettled([api.workspaces(), api.tariffs(), api.closedDays(), api.gallery(0, 100)]).then(([spaces, prices, closed, gallery]) => {
+    Promise.allSettled([api.workspaces(), api.tariffs(), api.closedDays(), api.gallery(0, 100), api.floorplan()]).then(([spaces, prices, closed, gallery, fp]) => {
       if (!active) return;
       if (spaces.status === 'fulfilled') setWorkspaces(spaces.value);
-      if (prices.status === 'fulfilled') setTariffs(prices.value);
+      if (prices.status === 'fulfilled') { setTariffs(prices.value); setTariffsLoaded(true); }
       if (closed.status === 'fulfilled') setClosedDays(closed.value);
       if (gallery.status === 'fulfilled') setUploadedPhotos(gallery.value.content);
+      if (fp.status === 'fulfilled' && fp.value) {
+          setRemoteFloorplan(fp.value);
+          if (spaces.status === 'fulfilled') {
+            saveFloorplan(loadFloorplan(spaces.value, fp.value));
+          }
+        }
       if (spaces.status === 'rejected' && prices.status === 'rejected') {
         const reasons = new Set([errorMessage(spaces.reason, ''), errorMessage(prices.reason, '')]);
         setCatalogError(`Не вдалося завантажити місця й тарифи. ${[...reasons].filter(Boolean).join(' ')}`.trim());
@@ -142,23 +157,46 @@ export default function App() {
   function planChoice(type: BookingType, workspaceType: 'DESK' | 'MEETING_ROOM') {
     // A desk tariff describes a format, not a particular desk. Require an explicit choice.
     const workspace = workspaceType === 'MEETING_ROOM' ? bookableWorkspaces.find(w => w.type === 'MEETING_ROOM') : undefined;
+    if (!hasTariff(workspaceType, type)) return;
     if (bookableWorkspaces.some(w => w.type === workspaceType)) choose(workspace, type);
     else document.getElementById('booking')?.scrollIntoView({ behavior: 'smooth' });
   }
   const price = (workspaceType: 'DESK' | 'MEETING_ROOM', type: BookingType, fallback: number) => tariffs.find(t => t.workspaceType === workspaceType && t.bookingType === type)?.price ?? fallback;
-  const room = bookableWorkspaces.find(w => w.type === 'MEETING_ROOM');
-  const desks = bookableWorkspaces.filter(w => w.type === 'DESK');
-  const navLinks = nav.map(([id, label]) => <a key={id} href={`#${id}`} onClick={() => setMobileNav(false)}>{label}</a>);
-  function deskCard(workspace: Workspace | undefined, index: number) {
-    const state = workspace ? availability.find(w => w.id === workspace.id) : undefined;
-    const free = state?.isAvailable;
-    const status = checking ? 'Перевіряємо' : free === true ? 'Вільний' : free === false ? 'Недоступний' : 'Немає даних';
-    const label = workspace ? displayWorkspace(workspace) : `Робоче місце №${index + 1}`;
-    return <button key={workspace?.id ?? `placeholder-${index}`} className={`desk ${free === true ? 'free' : free === false ? 'occupied' : 'unknown'}`} style={{ gridArea: index < 6 ? `desk${index + 1}` : undefined }} disabled={!workspace || free === false || checking || !!validation || !!closedInfo} onClick={() => workspace && choose(workspace)} aria-label={`${label}: ${status.toLocaleLowerCase('uk')}`}><span className="desk-number">{index + 1}</span><strong>{label}</strong><small>{status}</small></button>;
-  }
+  const hasTariff = (workspaceType: 'DESK' | 'MEETING_ROOM', type: BookingType) =>
+    !tariffsLoaded || tariffs.some(t => t.workspaceType === workspaceType && t.bookingType === type);
+  const visiblePlans = plans.filter(plan => tariffsLoaded
+    ? hasTariff(plan.workspaceType, plan.type)
+    : plan.type !== 'HALF_DAY');
+    const room = bookableWorkspaces.find(w => w.type === 'MEETING_ROOM');
+    const desks = bookableWorkspaces.filter(w => w.type === 'DESK');
+    const floorplan = loadFloorplan(workspaces, remoteFloorplan);
+
+    const navLinks = nav.map(([id, label]) => <a key={id} href={`#${id}`} onClick={() => setMobileNav(false)}>{label}</a>);
+
+    function deskCard(workspace: Workspace, index: number) {
+      const coord = floorplan.desks[workspace.id];
+      const state = availability.find(w => w.id === workspace.id);
+      const free = state?.isAvailable;
+      const status = checking ? 'Перевіряємо' : free === true ? 'Вільний' : free === false ? 'Недоступний' : 'Немає даних';
+      const label = displayWorkspace(workspace);
+
+      return (
+        <button
+          key={workspace.id}
+          className={`desk ${free === true ? 'free' : free === false ? 'occupied' : 'unknown'}`}
+          style={coord ? { gridRow: coord.row, gridColumn: coord.col } : undefined}
+          disabled={free === false || checking || !!validation || !!closedInfo}
+          onClick={() => choose(workspace)}
+          aria-label={`${label}: ${status.toLocaleLowerCase('uk')}`}
+        >
+          <strong>{label}</strong>
+          <small>{status}</small>
+        </button>
+      );
+    }
   const roomFree = room ? availability.find(w => w.id === room.id)?.isAvailable : undefined;
   const authDialog = authOpen && <AuthModal onClose={() => { setAuthOpen(false); setPending(null); }} onLogin={loggedIn} />;
-  const bookingDialog = selected && user && <BookingModal {...selected} workspaces={bookableWorkspaces} initialType={selected.type} initialDate={selected.date} initialStart={selected.start} initialHours={selected.hours} user={user} tariffs={tariffs} onClose={() => setSelected(null)} onCreated={() => setRevision(value => value + 1)} />;
+  const bookingDialog = selected && user && <BookingModal {...selected} workspaces={bookableWorkspaces} initialType={selected.type} initialDate={selected.date} initialStart={selected.start} initialHours={selected.hours} user={user} tariffs={tariffs} tariffsLoaded={tariffsLoaded} onClose={() => setSelected(null)} onCreated={() => setRevision(value => value + 1)} />;
   const profileView = user && <ProfileModal standalone={bookingsPage} user={user}
     onUser={setUser} onLogoutError={setSessionError} onClose={() => setProfile(false)}
     onRepeat={(workspace: Workspace, item: HistoryItem) => {
@@ -199,8 +237,8 @@ export default function App() {
       <PaymentReturn user={user} authLoading={authLoading} onLogin={() => setAuthOpen(true)} />
       <section className="hero" aria-labelledby="hero-title"><h1 id="hero-title">Твій хаб — простір для твоїх ідей!</h1><p>Сучасний коворкінг із домашнім затишком. Гарантований інтернет, безперебійне світло та спільнота, з якою рости приємніше.</p><div className="hero-actions"><a className="btn" href="#booking">Забронювати місце<Icon name="imgIconCalendar2" /></a><a className="btn outline" href="#services">Оглянути приміщення</a></div><div className="hero-image"><img src={assets.imgImageContainer1} alt="Затишний спільний робочий простір Твій хаб" fetchPriority="high" /></div></section>
       <section id="services"><SectionTitle title="Наші послуги" description="У нас є 2 комфортні зони для ваших завдань — для глибокого фокусу або важливих переговорів." /><div className="services-grid">
-        <article className="service-card"><div className="service-image meeting-image"><img src={assets.imgImageContainer} alt="Команда за столом у приватній переговорній" loading="lazy" /></div><h3>Окрема переговорна кімната</h3><p>Простір для проведення онлайн-зустрічей, переговорів з клієнтами, командних обговорень та презентацій.</p><ul className="checks"><li><Icon name="imgIconCheck" />Приватність</li><li><Icon name="imgIconCheck" />Розетки</li></ul><div className="card-bottom"><div><small>{tariffs.length ? 'Вартість' : 'Орієнтовна вартість'}</small><strong>{money(price('MEETING_ROOM', 'HOURLY', 200))}<small> / година</small></strong></div><button className="btn" onClick={() => planChoice('HOURLY', 'MEETING_ROOM')}>Забронювати<Icon name="imgIconCalendar" /></button></div></article>
-        <article className="service-card"><div className="service-image"><img src={assets.imgImageContainer1} alt="Робочі місця зі столами та настільними лампами" loading="lazy" /></div><h3>Спільна робоча кімната</h3><p>Затишне робоче приміщення зі столами, зручними кріслами, розетками біля кожного місця та спокійною атмосферою.</p><ul className="checks"><li><Icon name="imgIconCheck" />Тихий режим для роботи та навчання</li><li><Icon name="imgIconCheck" />Розетки</li></ul><div className="card-bottom"><div><small>{tariffs.length ? 'Вартість' : 'Орієнтовна вартість'}</small><strong>від {money(price('DESK', 'HOURLY', 150))}<small> / година</small></strong></div><button className="btn" onClick={() => planChoice('HOURLY', 'DESK')}>Забронювати<Icon name="imgIconCalendar" /></button></div></article>
+        <article className="service-card"><div className="service-image meeting-image"><img src={assets.imgImageContainer} alt="Команда за столом у приватній переговорній" loading="lazy" /></div><h3>Окрема переговорна кімната</h3><p>Простір для проведення онлайн-зустрічей, переговорів з клієнтами, командних обговорень та презентацій.</p><ul className="checks"><li><Icon name="imgIconCheck" />Приватність</li><li><Icon name="imgIconCheck" />Розетки</li></ul><div className="card-bottom"><div><small>{tariffsLoaded ? 'Вартість' : 'Орієнтовна вартість'}</small><strong>{hasTariff('MEETING_ROOM', 'HOURLY') ? <>{money(price('MEETING_ROOM', 'HOURLY', 200))}<small> / година</small></> : 'Тариф недоступний'}</strong></div><button className="btn" disabled={!hasTariff('MEETING_ROOM', 'HOURLY')} onClick={() => planChoice('HOURLY', 'MEETING_ROOM')}>Забронювати<Icon name="imgIconCalendar" /></button></div></article>
+        <article className="service-card"><div className="service-image"><img src={assets.imgImageContainer1} alt="Робочі місця зі столами та настільними лампами" loading="lazy" /></div><h3>Спільна робоча кімната</h3><p>Затишне робоче приміщення зі столами, зручними кріслами, розетками біля кожного місця та спокійною атмосферою.</p><ul className="checks"><li><Icon name="imgIconCheck" />Тихий режим для роботи та навчання</li><li><Icon name="imgIconCheck" />Розетки</li></ul><div className="card-bottom"><div><small>{tariffsLoaded ? 'Вартість' : 'Орієнтовна вартість'}</small><strong>{hasTariff('DESK', 'HOURLY') ? <>від {money(price('DESK', 'HOURLY', 150))}<small> / година</small></> : 'Див. доступні тарифи'}</strong></div><button className="btn" disabled={!visiblePlans.some(plan => plan.workspaceType === 'DESK')} onClick={() => { const plan = visiblePlans.find(plan => plan.workspaceType === 'DESK'); if (plan) planChoice(plan.type, 'DESK'); }}>Забронювати<Icon name="imgIconCalendar" /></button></div></article>
       </div></section>
       <section id="booking"><SectionTitle title="Онлайн-бронювання" description="Натисніть на бажане робоче місце або переговорну кімнату для перегляду доступності та швидкого оформлення бронювання." />
         <div className="booking-controls"><label>Дата<input type="date" value={date} min={venueToday(now)} onChange={e => setDate(e.target.value)} /></label><label>Початок<select value={start} onChange={e => setStart(e.target.value)}>{Array.from({ length: 10 }, (_, i) => `${String(i + 9).padStart(2, '0')}:00`).map(t => <option key={t} disabled={!!bookingValidation(date, t, 1, 'HOURLY', now)}>{t}</option>)}</select></label><label>Тривалість<select value={hours} onChange={e => setHours(Number(e.target.value))}>{[1, 2, 3, 4].map(h => <option key={h} value={h} disabled={!!bookingValidation(date, start, h, 'HOURLY', now)}>{h} год.</option>)}</select></label><button className="btn outline small" disabled={checking || catalogLoading} onClick={() => setRevision(v => v + 1)}>Оновити</button></div>
@@ -209,15 +247,42 @@ export default function App() {
         {!user && !authLoading && !catalogError && <p className="booking-signin"><button className="text-button" onClick={() => choose(undefined)}>Забронювати місце</button></p>}
         {catalogLoading && <p role="status" className="booking-signin">Завантажуємо простір…</p>}
         <p className="booking-signin">Доступність для {date}, {start}–{endTime(start, hours)} за Київським часом</p><div className="legend"><span><i className="free" />Вільний стіл</span><span><i className="occupied" />Недоступно</span></div>
-        <div className="booking-grid"><article className="meeting-card"><div className="meeting-heading"><div><p className="eyebrow">Окрема зона</p><h3>Переговорна кімната</h3></div><span className="icon-circle"><Icon name="imgIconPeople" /></span></div><ul className="room-features"><li><Icon name="imgGroup2" />Безперервний інтернет</li><li><Icon name="imgIconLight" />Світло 24/7</li><li><Icon name="imgIconCoffee" />Кава та чай у вільному доступі</li><li><Icon name="imgIconGroup" />Приватний простір для команди</li></ul><div className="card-bottom"><div><small>{tariffs.length ? 'Вартість' : 'Орієнтовна вартість'}</small><strong>{money(price('MEETING_ROOM', 'HOURLY', 200))}<small> / година</small></strong></div><button className="btn" disabled={!room || roomFree === false || checking || !!validation || !!closedInfo} onClick={() => room && choose(room)}>Обрати</button></div>{roomFree === false && <small className="danger">Недоступна у вибраний час</small>}</article>
-          <div className="floorplan">
-            <h3>{desks.length ? `Робочі місця (${desks.length})` : "Схема робочих місць"}</h3>
-            <div className={`desk-map ${desks.length > 5 ? 'extra-desks' : ''}`}>
-              <img className="rest rest-left" src="/assets/rest-zone-left.png" alt="Зона відпочинку" width={178} height={112} loading="lazy" />
-              {(desks.length ? desks : Array.from({ length: 5 }, () => undefined)).map(deskCard)}
-              <img className="rest rest-right" src="/assets/rest-zone-right.png" alt="Зона відпочинку" width={178} height={112} loading="lazy" />
-            </div>
-          </div></div>
+        <div className="booking-grid"><article className="meeting-card"><div className="meeting-heading"><div><p className="eyebrow">Окрема зона</p><h3>Переговорна кімната</h3></div><span className="icon-circle"><Icon name="imgIconPeople" /></span></div><ul className="room-features"><li><Icon name="imgGroup2" />Безперервний інтернет</li><li><Icon name="imgIconLight" />Світло 24/7</li><li><Icon name="imgIconCoffee" />Кава та чай у вільному доступі</li><li><Icon name="imgIconGroup" />Приватний простір для команди</li></ul><div className="card-bottom"><div><small>{tariffsLoaded ? 'Вартість' : 'Орієнтовна вартість'}</small><strong>{hasTariff('MEETING_ROOM', 'HOURLY') ? <>{money(price('MEETING_ROOM', 'HOURLY', 200))}<small> / година</small></> : 'Тариф недоступний'}</strong></div><button className="btn" disabled={!hasTariff('MEETING_ROOM', 'HOURLY') || !room || roomFree === false || checking || !!validation || !!closedInfo} onClick={() => room && choose(room)}>Обрати</button></div>{roomFree === false && <small className="danger">Недоступна у вибраний час</small>}</article>
+                    <div className="floorplan">
+                      <h3>{desks.length ? `Робочі місця (${desks.length})` : 'Схема робочих місць'}</h3>
+                      <div
+                        className="desk-map dynamic-grid"
+                        style={{
+                          gridTemplateColumns: `repeat(${floorplan.cols}, minmax(0, 1fr))`,
+                          gridTemplateRows: `repeat(${floorplan.rows}, minmax(112px, auto))`,
+                        }}
+                      >
+                        {floorplan.restLeft && (
+                          <img
+                            className="rest"
+                            style={{ gridRow: floorplan.restLeft.row, gridColumn: floorplan.restLeft.col }}
+                            src="/assets/rest-zone-left.png"
+                            alt="Зона відпочинку"
+                            width={178}
+                            height={112}
+                            loading="lazy"
+                          />
+                        )}
+                        {desks.map(deskCard)}
+                        {floorplan.restRight && (
+                          <img
+                            className="rest"
+                            style={{ gridRow: floorplan.restRight.row, gridColumn: floorplan.restRight.col }}
+                            src="/assets/rest-zone-right.png"
+                            alt="Зона відпочинку"
+                            width={178}
+                            height={112}
+                            loading="lazy"
+                          />
+                        )}
+                      </div>
+                    </div>
+                    </div>
       </section>
       <section id="advantages"><SectionTitle title="Чому обирають Твій хаб?" description="Ми знаємо, як важливо мати стабільне світло, швидкий інтернет та робочу тишу в умовах сьогодення. Тому у нас завжди комфортно, немає зайвого шуму, а кожна деталь продумана для високої продуктивності." />
         <div className="badges" style={{ display: 'flex', flexWrap: 'nowrap', gap: '24px', alignItems: 'center' }}>
@@ -229,7 +294,7 @@ export default function App() {
           ))}
         </div>
         <div className="gallery">{(['imgPhotoContainer', 'imgPhotoContainer1', 'imgPhotoContainer2', 'imgPhotoContainer3'] as const).map((name, i) => <img key={name} src={assets[name]} alt={['Кава та затишна зона відпочинку', 'Робоча атмосфера коворкінгу', 'Світлий простір Твій хаб', 'Гості коворкінгу'][i]} loading="lazy" />)}</div></section>
-      <section id="pricing"><SectionTitle title="Наші тарифні плани" description="Обирайте зручний формат: від кількох годин для термінового дзвінка до закріпленого власного столу на цілий місяць." /><div className="pricing-grid">{plans.map(plan => <article className="pricing-card" key={plan.title}><p className="eyebrow">{plan.label}</p><h3>{plan.title}</h3><div className="plan-price"><strong>{money(price(plan.workspaceType, plan.type, plan.reference))}</strong><span>{plan.unit}</span></div><ul className="checks">{plan.features.map(feature => <li key={feature}><Icon name="imgIconCheck" />{feature}</li>)}</ul><button className="btn outline" disabled={user?.role === 'ADMIN' && plan.type === 'SUBSCRIPTION'} onClick={() => planChoice(plan.type, plan.workspaceType)}>Забронювати<Icon name="imgIconCalendar1" /></button></article>)}</div>{!tariffs.length && <p className="muted centered">Орієнтовні ціни. Остаточну вартість буде підтверджено під час бронювання.</p>}</section>
+      <section id="pricing"><SectionTitle title="Наші тарифні плани" description="Обирайте зручний формат: від кількох годин для термінового дзвінка до закріпленого власного столу на цілий місяць." /><div className="pricing-grid">{visiblePlans.map(plan => <article className="pricing-card" key={plan.title}><p className="eyebrow">{plan.label}</p><h3>{plan.title}</h3><div className="plan-price"><strong>{money(price(plan.workspaceType, plan.type, plan.reference))}</strong><span>{plan.unit}</span></div><ul className="checks">{plan.features.map(feature => <li key={feature}><Icon name="imgIconCheck" />{feature}</li>)}</ul><button className="btn outline" disabled={user?.role === 'ADMIN' && plan.type === 'SUBSCRIPTION'} onClick={() => planChoice(plan.type, plan.workspaceType)}>Забронювати<Icon name="imgIconCalendar1" /></button></article>)}</div>{!tariffsLoaded && <p className="muted centered">Орієнтовні ціни. Остаточну вартість буде підтверджено під час бронювання.</p>}{tariffsLoaded && !visiblePlans.length && <p className="muted centered">Наразі немає доступних тарифів.</p>}</section>
       <section id="gallery">
         <SectionTitle
           title="Галерея просторів"

@@ -43,6 +43,9 @@ const messages = new Map(Object.entries({
   'You cannot block yourself': 'Ви не можете заблокувати власний обліковий запис.',
   'Malformed JSON request': 'Запит має некоректний формат. Повторіть дію.',
   'Stripe refund failed': 'Не вдалося виконати повернення коштів через Stripe. Спробуйте ще раз або перевірте кабінет Stripe.',
+  'Tariff for this workspace and booking type already exists': 'Такий тариф уже існує. Відредагуйте його.',
+  'Another tariff for this workspace and booking type already exists': 'Такий тариф уже існує. Оберіть інший формат.',
+  'A meeting room can only have an hourly tariff.': 'Для переговорної кімнати доступний лише погодинний тариф.',
 }));
 
 const bookingAvailabilityConflicts = new Set([
@@ -85,15 +88,23 @@ const fieldLabels = new Map(Object.entries({
   type: 'Тип', bookingType: 'Формат бронювання', status: 'Статус оплати', paymentMethod: 'Спосіб оплати',
 }));
 
-export const phoneFormatError = 'Введіть номер телефону в міжнародному форматі, наприклад +380671234567.';
+export const phoneFormatError = 'Введіть номер телефону в міжнародному форматі без пробілів та дефісів, наприклад +380671234567.';
 export const phoneLengthError = 'Номер телефону повинен містити від 7 до 15 цифр після знака +.';
 export const passwordsMismatch = 'Паролі не збігаються.';
+export const passwordLengthError = 'Пароль повинен містити від 8 до 72 символів.';
+export const passwordBytesError = 'Пароль не повинен перевищувати 72 байти UTF-8. Деякі символи займають більше одного байта.';
+
+export function passwordValidationError(password: string): string {
+  if (password.length < 8 || password.length > 72) return passwordLengthError;
+  if (new TextEncoder().encode(password).length > 72) return passwordBytesError;
+  return '';
+}
 
 export const normalizePhone = (value: string) => value.replace(/[\s()-]/g, '');
 
 export function phoneValidationError(phone: string): string {
   const digits = /^\+(\d+)$/.exec(phone)?.[1];
-  if (!digits) return phoneFormatError;
+  if (!digits || phone.length !== digits.length + 1) return phoneFormatError;
   if (digits.length < 7 || digits.length > 15) return phoneLengthError;
   return digits.startsWith('0') ? phoneFormatError : '';
 }
@@ -138,6 +149,7 @@ const validationMessages = new Map(Object.entries({
   'must be a well-formed email address': 'Введіть коректну електронну адресу.',
   'must be a 6-digit code': 'Введіть шість цифр із листа.',
   'passwords do not match': passwordsMismatch,
+  'must be at most 72 bytes in UTF-8 (letters outside English take 2 bytes or more)': passwordBytesError,
   'must contain only English, Ukrainian or Russian letters (words may be separated by a space, hyphen or apostrophe)': 'Використовуйте українські, англійські або російські літери. Між словами можна ставити пробіл, дефіс або апостроф.',
   'Booking date cannot be in the past': 'Оберіть сьогоднішню або майбутню дату.',
   'Availability date cannot be in the past': 'Оберіть сьогоднішню або майбутню дату.',

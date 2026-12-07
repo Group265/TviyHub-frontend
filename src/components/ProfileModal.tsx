@@ -1,11 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { api, HISTORY_PAGE_SIZE } from '../api';
 import { clearSession, logout } from '../api/client';
-import { bookingAlreadyStartedError, errorMessage, passwordsMismatch } from '../api/errors';
+import { bookingAlreadyStartedError, errorMessage, passwordsMismatch, passwordValidationError } from '../api/errors';
 import type { Booking, HistoryItem, Subscription, User, Workspace } from '../api/types';
 import {
   bookingCloseTime, bookingDisplayStatus, bookingOpenTime, bookingPaymentWindow, canCancelBooking, canUserCancelSubscription, displayWorkspace,
-  isCurrentSubscription, isRetiredWorkspace, isUpcomingBooking, money, paymentDeadlineText, statusText, venueDateTime,
+  isCurrentSubscription, isRetiredWorkspace, isUpcomingBooking, money, paymentDeadlineText, statusText, subscriptionDeadlineText, venueDateTime,
 } from '../booking';
 import { getPaymentId, startCheckout } from '../checkout';
 import { Alert, Icon, Modal, Pager, ukrainianFormValidation } from './ui';
@@ -40,6 +41,8 @@ export function ProfileModal({ user, onClose, onUser, onRepeat, onLogoutError, s
   const [historyError, setHistoryError] = useState('');
   const [subscriptionError, setSubscriptionError] = useState('');
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [subScope, setSubScope] = useState<'current' | 'archive'>('current');
+  const [workspacesMap, setWorkspacesMap] = useState<Map<number, Workspace>>(new Map());
   const [page, setPage] = useState(0);
   const [scope, setScope] = useState<'all' | 'upcoming' | 'past' | 'cancelled'>('upcoming');
   const [revision, setRevision] = useState(0);
@@ -106,7 +109,10 @@ export function ProfileModal({ user, onClose, onUser, onRepeat, onLogoutError, s
     visiblePage * HISTORY_PAGE_SIZE,
     (visiblePage + 1) * HISTORY_PAGE_SIZE,
   );
-  const activeSubscriptions = subscriptions.filter(item => isCurrentSubscription(item, now.slice(0, 10)));
+  const todayStr = now.slice(0, 10);
+  const currentSubscriptions = subscriptions.filter(item => isCurrentSubscription(item, todayStr));
+  const archiveSubscriptions = subscriptions.filter(item => !isCurrentSubscription(item, todayStr));
+  const visibleSubscriptions = subScope === 'current' ? currentSubscriptions : archiveSubscriptions;
   const canConfirmCancel = confirmCancel && canCancelBooking(confirmCancel, now);
   const canConfirmCancelSub = confirmCancelSub && canUserCancelSubscription(confirmCancelSub, now);
   const needsPaymentData = visibleHistory.some(item => !item.paymentStatus ||
@@ -114,8 +120,8 @@ export function ProfileModal({ user, onClose, onUser, onRepeat, onLogoutError, s
       (!getPaymentId(item) || (!item.createdAt && !item.paymentDeadline))));
 
   useEffect(() => {
-    function restoreProfile(event: PageTransitionEvent) {
-      if (!event.persisted || !leavingForCheckout.current) return;
+    function restoreProfile() {
+      if (!leavingForCheckout.current) return;
       leavingForCheckout.current = false;
       setBusy(false);
       setRevision(value => value + 1);
@@ -157,15 +163,21 @@ export function ProfileModal({ user, onClose, onUser, onRepeat, onLogoutError, s
     return () => controller.abort();
   }, [needsPaymentData, revision, user.id, user.role]);
 
-  useEffect(() => {
-    if (user.role !== 'USER') return;
-    let active = true;
-    setSubscriptionError('');
-    api.subscriptions().then(items => { if (active) setSubscriptions(items); }).catch(err => {
-      if (active) setSubscriptionError(`Не вдалося завантажити абонементи. ${errorMessage(err, '')}`.trim());
-    });
-    return () => { active = false; };
-  }, [user.role, revision]);
+    useEffect(() => {
+      if (user.role !== 'USER') return;
+      let active = true;
+      setSubscriptionError('');
+      Promise.all([api.subscriptions(), api.workspaces().catch(() => [] as Workspace[])])
+        .then(([items, wsList]) => {
+          if (!active) return;
+          setSubscriptions(items);
+          setWorkspacesMap(new Map(wsList.map(w => [w.id, w])));
+        })
+        .catch(err => {
+          if (active) setSubscriptionError(`Не вдалося завантажити абонементи. ${errorMessage(err, '')}`.trim());
+        });
+      return () => { active = false; };
+    }, [user.role, revision]);
   useEffect(() => {
     if (confirmCancel && !canConfirmCancel) setConfirmCancel(null);
   }, [confirmCancel, canConfirmCancel]);
@@ -198,6 +210,8 @@ export function ProfileModal({ user, onClose, onUser, onRepeat, onLogoutError, s
       if (!codeStep) {
         const newPassword = get('newPassword');
         const confirmNewPassword = get('confirmNewPassword');
+        const validationError = passwordValidationError(newPassword) || passwordValidationError(confirmNewPassword);
+        if (validationError) { setError(validationError); return; }
         if (newPassword !== confirmNewPassword) { setError(passwordsMismatch); return; }
         const currentPassword = get('currentPassword');
         await api.requestChange('password', { newPassword, confirmNewPassword, currentPassword });
@@ -269,6 +283,10 @@ export function ProfileModal({ user, onClose, onUser, onRepeat, onLogoutError, s
     try {
       const url = await startCheckout([paymentId], user.id);
       leavingForCheckout.current = true;
+      flushSync(() => {
+        setBusy(false);
+        if (!standalone) onClose();
+      });
       location.assign(url);
     } catch (err) {
       leavingForCheckout.current = false;
@@ -296,12 +314,12 @@ export function ProfileModal({ user, onClose, onUser, onRepeat, onLogoutError, s
       {codeStep ? <label>Код із листа<input name="code" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" /></label> : <>
         <label>Поточний пароль<input name="currentPassword" type="password" required autoComplete="current-password" onInput={checkPasswordReuse} /></label>
         <div>
-          <label>Новий пароль<input name="newPassword" type="password" minLength={8} maxLength={72} required autoComplete="new-password"
+          <label>Новий пароль<input name="newPassword" type="password" minLength={8} required autoComplete="new-password"
             onInput={checkPasswordReuse} aria-invalid={showPasswordReuseError || undefined}
             aria-describedby={showPasswordReuseError ? passwordErrorId : undefined} /></label>
           {showPasswordReuseError && <p id={passwordErrorId} className="danger" role="alert">{passwordReuseError}</p>}
         </div>
-        <label>Підтвердження нового пароля<input name="confirmNewPassword" type="password" maxLength={72} required autoComplete="new-password" /></label>
+        <label>Підтвердження нового пароля<input name="confirmNewPassword" type="password" required autoComplete="new-password" /></label>
       </>}
       <div className="actions"><button className="btn small" disabled={busy}>{busy ? 'Зачекайте…' : codeStep ? 'Підтвердити' : 'Надіслати код'}</button><button type="button" className="text-button" disabled={busy} onClick={() => openEditor(null)}>Скасувати</button></div>
     </form>}
@@ -437,72 +455,105 @@ export function ProfileModal({ user, onClose, onUser, onRepeat, onLogoutError, s
         </div>
       </Modal>
     )}
-
     {subscriptionError && <Alert>{subscriptionError}</Alert>}
     {subCancelError && <Alert>{subCancelError}</Alert>}
     {subCancelNotice && <Alert success>{subCancelNotice}</Alert>}
-    {activeSubscriptions.length > 0 && <>
-      <h3>Активні та майбутні абонементи</h3>
-      <div className="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Місце</th>
-              <th>Період</th>
-              <th>Статус</th>
-              <th>Оплата</th>
-              <th>Дії</th>
-            </tr>
-          </thead>
-          <tbody>{activeSubscriptions.map(sub => {
-            const today = now.slice(0, 10);
-            const isUpcomingSub = sub.status === 'ACTIVE' && sub.startDate > today;
-            const subStatusLabel = isUpcomingSub ? 'Майбутній' : statusText(sub.status);
-            const subStatusTone = isUpcomingSub ? 'warning' : statusBadgeTone(sub.status);
-            const canCancel = canUserCancelSubscription(sub, now);
+        {subscriptions.length > 0 && <>
+          <div className="profile-history-header">
+            <h3>Абонементи</h3>
+            <div className="profile-tabs" role="tablist" aria-label="Фільтр абонементів">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={subScope === 'current'}
+                className={`profile-tab${subScope === 'current' ? ' active' : ''}`}
+                onClick={() => setSubScope('current')}
+              >
+                Активні та майбутні ({currentSubscriptions.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={subScope === 'archive'}
+                className={`profile-tab${subScope === 'archive' ? ' active' : ''}`}
+                onClick={() => setSubScope('archive')}
+              >
+                Скасовані та завершені ({archiveSubscriptions.length})
+              </button>
+            </div>
+          </div>
 
-            return (
-              <tr key={sub.id}>
-                <td>Місце №{sub.workspaceId}</td>
-                <td>{sub.startDate} — {sub.endDate}</td>
-                <td>
-                  <span className={`profile-badge ${subStatusTone}`}>
-                    {subStatusLabel}
-                  </span>
-                </td>
-                <td>
-                  {sub.paymentStatus ? (
-                    <span className={`profile-badge ${statusBadgeTone(sub.paymentStatus)}`}>
-                      {statusText(sub.paymentStatus)}
-                    </span>
-                  ) : (
-                    <span className="muted">—</span>
-                  )}
-                </td>
-                <td>
-                  {canCancel ? (
-                    <button
-                      type="button"
-                      className="text-button danger"
-                      disabled={busy}
-                      onClick={() => {
-                        setSubCancelError('');
-                        setSubCancelNotice('');
-                        setConfirmCancelSub(sub);
-                      }}
-                    >
-                      Скасувати
-                    </button>
-                  ) : (
-                    <span className="muted">—</span>
-                  )}
-                </td>
-              </tr>
-            );
-          })}</tbody>
-        </table>
-      </div>
-    </>}
+          {visibleSubscriptions.length > 0 ? (
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Місце</th>
+                    <th>Період</th>
+                    <th>Статус</th>
+                    <th>Оплата</th>
+                    <th>Дії</th>
+                  </tr>
+                </thead>
+                <tbody>{visibleSubscriptions.map(sub => {
+                  const isUpcomingSub = sub.status === 'ACTIVE' && sub.startDate > todayStr;
+                  const subStatusLabel = isUpcomingSub ? 'Майбутній' : statusText(sub.status);
+                  const subStatusTone = isUpcomingSub ? 'warning' : statusBadgeTone(sub.status);
+                  const canCancel = canUserCancelSubscription(sub, now);
+                  const workspace = workspacesMap.get(sub.workspaceId);
+                  const placeLabel = workspace ? displayWorkspace(workspace) : `Місце №${sub.workspaceId}`;
+
+                  return (
+                    <tr key={sub.id}>
+                      <td>{placeLabel}</td>
+                      <td>{sub.startDate} — {sub.endDate}</td>
+                      <td>
+                        <span className={`profile-badge ${subStatusTone}`}>
+                          {subStatusLabel}
+                        </span>
+                        {sub.status === 'PENDING_PAYMENT' && (() => {
+                          const label = subscriptionDeadlineText(sub);
+                          return label ? <small style={{ display: 'block', marginTop: 4 }}>{label}</small> : null;
+                        })()}
+                      </td>
+                      <td>
+                        {sub.paymentStatus ? (
+                          <span className={`profile-badge ${statusBadgeTone(sub.paymentStatus)}`}>
+                            {statusText(sub.paymentStatus)}
+                          </span>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </td>
+                      <td>
+                        {canCancel ? (
+                          <button
+                            type="button"
+                            className="text-button danger"
+                            disabled={busy}
+                            onClick={() => {
+                              setSubCancelError('');
+                              setSubCancelNotice('');
+                              setConfirmCancelSub(sub);
+                            }}
+                          >
+                            Скасувати
+                          </button>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}</tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="empty">
+              {subScope === 'current' ? 'Активних або майбутніх абонементів немає.' : 'Скасованих або завершених абонементів немає.'}
+            </p>
+          )}
+        </>}
     {canConfirmCancelSub && confirmCancelSub && (
       <Modal
         title="Скасування абонементу"
