@@ -957,11 +957,14 @@ export function AdminModal({
     }
   }
 
+<<<<<<< HEAD
   function tariffTaken(ws: WorkspaceType, bt: BookingType, exceptId?: number) {
     return tariffs.some(t => t.workspaceType === ws && t.bookingType === bt && t.id !== exceptId);
   }
   const hasFreeTariff = tariffOptions.some(opt => !tariffTaken(opt.ws, opt.bt));
 
+=======
+>>>>>>> 144d9a79b65bd13fd9a9a6deca4bbf5adbe32f32
   function openTariffModal(mode: 'create' | 'edit', item?: Tariff) {
     setError('');
     setNotice('');
@@ -972,7 +975,20 @@ export function AdminModal({
       setTfPrice(String(item.price));
       return;
     }
+<<<<<<< HEAD
     const free = tariffOptions.find(opt => !tariffTaken(opt.ws, opt.bt));
+=======
+    const allAllowed: Array<{ ws: WorkspaceType; bt: BookingType; defaultPrice: string }> = [
+      { ws: 'DESK', bt: 'HOURLY', defaultPrice: '150' },
+      { ws: 'DESK', bt: 'HALF_DAY', defaultPrice: '350' },
+      { ws: 'DESK', bt: 'DAILY', defaultPrice: '500' },
+      { ws: 'DESK', bt: 'SUBSCRIPTION', defaultPrice: '3500' },
+      { ws: 'MEETING_ROOM', bt: 'HOURLY', defaultPrice: '200' },
+    ];
+    const free = allAllowed.find(
+      opt => !tariffs.some(t => t.workspaceType === opt.ws && t.bookingType === opt.bt),
+    );
+>>>>>>> 144d9a79b65bd13fd9a9a6deca4bbf5adbe32f32
     setTfWorkspaceType(free?.ws ?? 'DESK');
     setTfBookingType(free?.bt ?? 'HOURLY');
     setTfPrice(free?.defaultPrice ?? '150');
@@ -2401,11 +2417,18 @@ export function AdminModal({
                     disabled={busy || tfWorkspaceType === 'MEETING_ROOM'}
                     onChange={e => setTfBookingType(e.target.value as BookingType)}
                   >
+<<<<<<< HEAD
                     {tariffOptions.filter(opt => opt.ws === tfWorkspaceType).map(opt => {
                       const taken = tariffTaken(opt.ws, opt.bt, tariffModal.item?.id);
                       const labels: Record<BookingType, string> = { HOURLY: 'година', HALF_DAY: 'пів дня', DAILY: 'день', SUBSCRIPTION: 'місяць' };
                       return <option key={opt.bt} value={opt.bt} disabled={taken}>{labels[opt.bt]}{taken ? ' — тариф уже існує' : ''}</option>;
                     })}
+=======
+                    <option value="HOURLY">година</option>
+                    <option value="HALF_DAY">півдня</option>
+                    <option value="DAILY">день</option>
+                    <option value="SUBSCRIPTION">місяць</option>
+>>>>>>> 144d9a79b65bd13fd9a9a6deca4bbf5adbe32f32
                   </select>
                 </label>
               </div>

@@ -162,11 +162,14 @@ export default function App() {
     else document.getElementById('booking')?.scrollIntoView({ behavior: 'smooth' });
   }
   const price = (workspaceType: 'DESK' | 'MEETING_ROOM', type: BookingType, fallback: number) => tariffs.find(t => t.workspaceType === workspaceType && t.bookingType === type)?.price ?? fallback;
+<<<<<<< HEAD
   const hasTariff = (workspaceType: 'DESK' | 'MEETING_ROOM', type: BookingType) =>
     !tariffsLoaded || tariffs.some(t => t.workspaceType === workspaceType && t.bookingType === type);
   const visiblePlans = plans.filter(plan => tariffsLoaded
     ? hasTariff(plan.workspaceType, plan.type)
     : plan.type !== 'HALF_DAY');
+=======
+>>>>>>> 144d9a79b65bd13fd9a9a6deca4bbf5adbe32f32
     const room = bookableWorkspaces.find(w => w.type === 'MEETING_ROOM');
     const desks = bookableWorkspaces.filter(w => w.type === 'DESK');
     const floorplan = loadFloorplan(workspaces, remoteFloorplan);
@@ -247,7 +250,11 @@ export default function App() {
         {!user && !authLoading && !catalogError && <p className="booking-signin"><button className="text-button" onClick={() => choose(undefined)}>Забронювати місце</button></p>}
         {catalogLoading && <p role="status" className="booking-signin">Завантажуємо простір…</p>}
         <p className="booking-signin">Доступність для {date}, {start}–{endTime(start, hours)} за Київським часом</p><div className="legend"><span><i className="free" />Вільний стіл</span><span><i className="occupied" />Недоступно</span></div>
+<<<<<<< HEAD
         <div className="booking-grid"><article className="meeting-card"><div className="meeting-heading"><div><p className="eyebrow">Окрема зона</p><h3>Переговорна кімната</h3></div><span className="icon-circle"><Icon name="imgIconPeople" /></span></div><ul className="room-features"><li><Icon name="imgGroup2" />Безперервний інтернет</li><li><Icon name="imgIconLight" />Світло 24/7</li><li><Icon name="imgIconCoffee" />Кава та чай у вільному доступі</li><li><Icon name="imgIconGroup" />Приватний простір для команди</li></ul><div className="card-bottom"><div><small>{tariffsLoaded ? 'Вартість' : 'Орієнтовна вартість'}</small><strong>{hasTariff('MEETING_ROOM', 'HOURLY') ? <>{money(price('MEETING_ROOM', 'HOURLY', 200))}<small> / година</small></> : 'Тариф недоступний'}</strong></div><button className="btn" disabled={!hasTariff('MEETING_ROOM', 'HOURLY') || !room || roomFree === false || checking || !!validation || !!closedInfo} onClick={() => room && choose(room)}>Обрати</button></div>{roomFree === false && <small className="danger">Недоступна у вибраний час</small>}</article>
+=======
+        <div className="booking-grid"><article className="meeting-card"><div className="meeting-heading"><div><p className="eyebrow">Окрема зона</p><h3>Переговорна кімната</h3></div><span className="icon-circle"><Icon name="imgIconPeople" /></span></div><ul className="room-features"><li><Icon name="imgGroup2" />Безперервний інтернет</li><li><Icon name="imgIconLight" />Світло 24/7</li><li><Icon name="imgIconCoffee" />Кава та чай у вільному доступі</li><li><Icon name="imgIconGroup" />Приватний простір для команди</li></ul><div className="card-bottom"><div><small>{tariffs.length ? 'Вартість' : 'Орієнтовна вартість'}</small><strong>{money(price('MEETING_ROOM', 'HOURLY', 200))}<small> / година</small></strong></div><button className="btn" disabled={!room || roomFree === false || checking || !!validation || !!closedInfo} onClick={() => room && choose(room)}>Обрати</button></div>{roomFree === false && <small className="danger">Недоступна у вибраний час</small>}</article>
+>>>>>>> 144d9a79b65bd13fd9a9a6deca4bbf5adbe32f32
                     <div className="floorplan">
                       <h3>{desks.length ? `Робочі місця (${desks.length})` : 'Схема робочих місць'}</h3>
                       <div
