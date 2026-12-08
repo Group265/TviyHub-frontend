@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { api, HISTORY_PAGE_SIZE } from '../api';
 import { clearSession, logout } from '../api/client';
-import { bookingAlreadyStartedError, errorMessage, passwordsMismatch } from '../api/errors';
+import { bookingAlreadyStartedError, errorMessage, passwordsMismatch, passwordValidationError } from '../api/errors';
 import type { Booking, HistoryItem, Subscription, User, Workspace } from '../api/types';
 import {
   bookingCloseTime, bookingDisplayStatus, bookingOpenTime, bookingPaymentWindow, canCancelBooking, canUserCancelSubscription, displayWorkspace,
@@ -119,8 +120,8 @@ export function ProfileModal({ user, onClose, onUser, onRepeat, onLogoutError, s
       (!getPaymentId(item) || (!item.createdAt && !item.paymentDeadline))));
 
   useEffect(() => {
-    function restoreProfile(event: PageTransitionEvent) {
-      if (!event.persisted || !leavingForCheckout.current) return;
+    function restoreProfile() {
+      if (!leavingForCheckout.current) return;
       leavingForCheckout.current = false;
       setBusy(false);
       setRevision(value => value + 1);
@@ -209,6 +210,8 @@ export function ProfileModal({ user, onClose, onUser, onRepeat, onLogoutError, s
       if (!codeStep) {
         const newPassword = get('newPassword');
         const confirmNewPassword = get('confirmNewPassword');
+        const validationError = passwordValidationError(newPassword) || passwordValidationError(confirmNewPassword);
+        if (validationError) { setError(validationError); return; }
         if (newPassword !== confirmNewPassword) { setError(passwordsMismatch); return; }
         const currentPassword = get('currentPassword');
         await api.requestChange('password', { newPassword, confirmNewPassword, currentPassword });
@@ -280,6 +283,10 @@ export function ProfileModal({ user, onClose, onUser, onRepeat, onLogoutError, s
     try {
       const url = await startCheckout([paymentId], user.id);
       leavingForCheckout.current = true;
+      flushSync(() => {
+        setBusy(false);
+        if (!standalone) onClose();
+      });
       location.assign(url);
     } catch (err) {
       leavingForCheckout.current = false;
@@ -307,12 +314,12 @@ export function ProfileModal({ user, onClose, onUser, onRepeat, onLogoutError, s
       {codeStep ? <label>Код із листа<input name="code" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" /></label> : <>
         <label>Поточний пароль<input name="currentPassword" type="password" required autoComplete="current-password" onInput={checkPasswordReuse} /></label>
         <div>
-          <label>Новий пароль<input name="newPassword" type="password" minLength={8} maxLength={72} required autoComplete="new-password"
+          <label>Новий пароль<input name="newPassword" type="password" minLength={8} required autoComplete="new-password"
             onInput={checkPasswordReuse} aria-invalid={showPasswordReuseError || undefined}
             aria-describedby={showPasswordReuseError ? passwordErrorId : undefined} /></label>
           {showPasswordReuseError && <p id={passwordErrorId} className="danger" role="alert">{passwordReuseError}</p>}
         </div>
-        <label>Підтвердження нового пароля<input name="confirmNewPassword" type="password" maxLength={72} required autoComplete="new-password" /></label>
+        <label>Підтвердження нового пароля<input name="confirmNewPassword" type="password" required autoComplete="new-password" /></label>
       </>}
       <div className="actions"><button className="btn small" disabled={busy}>{busy ? 'Зачекайте…' : codeStep ? 'Підтвердити' : 'Надіслати код'}</button><button type="button" className="text-button" disabled={busy} onClick={() => openEditor(null)}>Скасувати</button></div>
     </form>}

@@ -107,6 +107,14 @@ function formatMonthLabel(ym: string): string {
   return `${MONTH_NAMES_UK[month] ?? month} ${year}`;
 }
 
+const tariffOptions: Array<{ ws: WorkspaceType; bt: BookingType; defaultPrice: string }> = [
+  { ws: 'DESK', bt: 'HOURLY', defaultPrice: '150' },
+  { ws: 'DESK', bt: 'HALF_DAY', defaultPrice: '350' },
+  { ws: 'DESK', bt: 'DAILY', defaultPrice: '500' },
+  { ws: 'DESK', bt: 'SUBSCRIPTION', defaultPrice: '3500' },
+  { ws: 'MEETING_ROOM', bt: 'HOURLY', defaultPrice: '200' },
+];
+
 function tariffMeta(tariff: Tariff) {
   const isRoom = tariff.workspaceType === 'MEETING_ROOM';
   const category = isRoom ? 'ОКРЕМА КІМНАТА' : 'РОБОЧЕ МІСЦЕ';
@@ -191,6 +199,19 @@ export function AdminModal({
   const [bookingSort, setBookingSort] = useState<{ key: 'date' | 'amount'; dir: SortDir } | null>(null);
   const [subSort, setSubSort] = useState<{ key: 'endDate'; dir: SortDir } | null>(null);
   const [paymentSort, setPaymentSort] = useState<{ key: 'date' | 'amount'; dir: SortDir } | null>(null);
+  const [userSearchInput, setUserSearchInput] = useState('');
+  const [userSearch, setUserSearch] = useState('');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const trimmed = userSearchInput.trim();
+      setUserSearch(prev => {
+        if (prev !== trimmed) setPage(0);
+        return trimmed;
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [userSearchInput]);
 
   function toggleSort<K extends string>(
     current: { key: K; dir: SortDir } | null,
@@ -228,13 +249,13 @@ export function AdminModal({
   const [extendEndDate, setExtendEndDate] = useState('');
   const [extendReason, setExtendReason] = useState('');
 
-    const [workspaceModal, setWorkspaceModal] = useState<{ mode: 'create' | 'edit'; item?: Workspace } | null>(null);
-    const [wsName, setWsName] = useState('');
-    const [wsType, setWsType] = useState<WorkspaceType>('DESK');
-    const [wsCoord, setWsCoord] = useState<CellCoord | null>(null);
+  const [workspaceModal, setWorkspaceModal] = useState<{ mode: 'create' | 'edit'; item?: Workspace } | null>(null);
+  const [wsName, setWsName] = useState('');
+  const [wsType, setWsType] = useState<WorkspaceType>('DESK');
+  const [wsCoord, setWsCoord] = useState<CellCoord | null>(null);
 
-    const [floorplan, setFloorplan] = useState<FloorplanConfig>(() => loadFloorplan(initialWorkspaces));
-    const [selectedMapItem, setSelectedMapItem] = useState<'restLeft' | 'restRight' | number | null>(null);
+  const [floorplan, setFloorplan] = useState<FloorplanConfig>(() => loadFloorplan(initialWorkspaces));
+  const [selectedMapItem, setSelectedMapItem] = useState<'restLeft' | 'restRight' | number | null>(null);
 
   const [tariffModal, setTariffModal] = useState<{ mode: 'create' | 'edit'; item?: Tariff } | null>(null);
   const [tfWorkspaceType, setTfWorkspaceType] = useState<WorkspaceType>('DESK');
@@ -256,24 +277,64 @@ export function AdminModal({
     if (confirm) backButton.current?.focus();
   }, [confirm]);
 
-    const loadedTabsRef = useRef<Set<string>>(new Set());
+  const loadedEntitiesRef = useRef<Set<string>>(new Set());
   const clientsRef = useRef<Record<number, AdminUser>>({});
   clientsRef.current = clients;
 
   useEffect(() => {
-    loadedTabsRef.current.clear();
+    loadedEntitiesRef.current.clear();
   }, [revision]);
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const cacheKey = tab === 'users' ? `users:${page}` : tab;
-    const isInitialLoad = !loadedTabsRef.current.has(cacheKey);
+    const cacheKey = tab === 'users' ? `users:${page}:${userSearch}` : tab;
+    const isInitialLoad = !loadedEntitiesRef.current.has(cacheKey);
 
     if (isInitialLoad) {
       setLoading(true);
     }
     setLoadError('');
+
+    const getBookings = () =>
+      loadedEntitiesRef.current.has('bookings')
+        ? Promise.resolve(bookings)
+        : api.bookings(signal).then(res => {
+          if (!signal.aborted) loadedEntitiesRef.current.add('bookings');
+          return res;
+        });
+
+    const getPayments = () =>
+      loadedEntitiesRef.current.has('payments')
+        ? Promise.resolve(payments)
+        : api.adminPayments(signal).then(res => {
+          if (!signal.aborted) loadedEntitiesRef.current.add('payments');
+          return res;
+        });
+
+    const getSubscriptions = () =>
+      loadedEntitiesRef.current.has('subscriptions')
+        ? Promise.resolve(subscriptions)
+        : api.adminSubscriptions(signal).then(res => {
+          if (!signal.aborted) loadedEntitiesRef.current.add('subscriptions');
+          return res;
+        });
+
+    const getTariffs = () =>
+      loadedEntitiesRef.current.has('tariffs')
+        ? Promise.resolve(tariffs)
+        : api.tariffs().then(res => {
+          if (!signal.aborted) loadedEntitiesRef.current.add('tariffs');
+          return res;
+        });
+
+    const getWorkspaces = () =>
+      loadedEntitiesRef.current.has('workspaces')
+        ? Promise.resolve(workspaces)
+        : api.workspaces().then(res => {
+          if (!signal.aborted) loadedEntitiesRef.current.add('workspaces');
+          return res;
+        });
 
     async function fetchMissingClients(ids: number[]) {
       const missingIds = Array.from(new Set(ids)).filter(id => id && !clientsRef.current[id]);
@@ -290,22 +351,21 @@ export function AdminModal({
     async function load() {
       if (tab === 'users') {
         const [usersPage, allBookings] = await Promise.all([
-          api.adminUsers(page, '', 'recent', signal, pageSize),
-          bookings.length > 0 && !isInitialLoad ? Promise.resolve(bookings) : api.bookings(signal),
+          api.adminUsers(page, userSearch, 'recent', signal, pageSize),
+          getBookings(),
         ]);
         if (signal.aborted) return;
         setUsers(usersPage);
         setBookings(allBookings);
-        loadedTabsRef.current.add(cacheKey);
         return;
       }
 
       if (tab === 'bookings') {
-        const [rows, transactions] = await Promise.all([api.bookings(signal), api.adminPayments(signal)]);
+        const [rows, transactions] = await Promise.all([getBookings(), getPayments()]);
         if (signal.aborted) return;
         setBookings(rows);
         setPayments(transactions);
-        loadedTabsRef.current.add(cacheKey);
+        loadedEntitiesRef.current.add(cacheKey);
         setLoading(false);
         await fetchMissingClients(rows.map(item => item.userId));
         return;
@@ -313,17 +373,17 @@ export function AdminModal({
 
       if (tab === 'subscriptions') {
         const [subRows, transactions, tariffRows, wsRows] = await Promise.all([
-          api.adminSubscriptions(signal),
-          api.adminPayments(signal),
-          tariffs.length > 0 ? Promise.resolve(tariffs) : api.tariffs(),
-          workspaces.length > 0 ? Promise.resolve(workspaces) : api.workspaces(),
+          getSubscriptions(),
+          getPayments(),
+          getTariffs(),
+          getWorkspaces(),
         ]);
         if (signal.aborted) return;
         setSubscriptions(subRows);
         setPayments(transactions);
         setTariffs(tariffRows);
         setWorkspaces(wsRows);
-        loadedTabsRef.current.add(cacheKey);
+        loadedEntitiesRef.current.add(cacheKey);
         setLoading(false);
         await fetchMissingClients(subRows.map(item => item.userId));
         return;
@@ -331,15 +391,15 @@ export function AdminModal({
 
       if (tab === 'payments') {
         const [transactions, bookingRows, subRows] = await Promise.all([
-          api.adminPayments(signal),
-          api.bookings(signal),
-          api.adminSubscriptions(signal),
+          getPayments(),
+          getBookings(),
+          getSubscriptions(),
         ]);
         if (signal.aborted) return;
         setPayments(transactions);
         setBookings(bookingRows);
         setSubscriptions(subRows);
-        loadedTabsRef.current.add(cacheKey);
+        loadedEntitiesRef.current.add(cacheKey);
         setLoading(false);
         await fetchMissingClients([
           ...bookingRows.map(b => b.userId),
@@ -349,44 +409,49 @@ export function AdminModal({
       }
 
       if (tab === 'closedDays') {
-        const days = await api.closedDays(signal);
+        const days = loadedEntitiesRef.current.has('closedDays')
+          ? closedDays
+          : await api.closedDays(signal);
         if (signal.aborted) return;
         setClosedDays(days);
-        loadedTabsRef.current.add(cacheKey);
+        loadedEntitiesRef.current.add('closedDays');
         return;
       }
 
-            if (tab === 'workspaces') {
-              const today = new Date().toISOString().slice(0, 10);
-              const [wsRows, tariffRows, availRows, remoteFp] = await Promise.all([
-                api.workspaces(),
-                api.tariffs(),
-                api.availability(today, undefined, undefined, signal, true).catch(() => [] as Availability[]),
-                api.floorplan().catch(() => null),
-              ]);
-              if (signal.aborted) return;
-              setWorkspaces(wsRows);
-              setTariffs(tariffRows);
-              setAvailability(Object.fromEntries(availRows.map(a => [a.id, a.isAvailable])));
-              const mergedFp = loadFloorplan(wsRows, remoteFp);
-              setFloorplan(mergedFp);
-              saveFloorplan(mergedFp);
-              return;
-            }
+      if (tab === 'workspaces') {
+        const today = new Date().toISOString().slice(0, 10);
+        const [wsRows, tariffRows, availRows, remoteFp] = await Promise.all([
+          getWorkspaces(),
+          getTariffs(),
+          api.availability(today, undefined, undefined, signal, true).catch(() => [] as Availability[]),
+          api.floorplan().catch(() => null),
+        ]);
+        if (signal.aborted) return;
+        setWorkspaces(wsRows);
+        setTariffs(tariffRows);
+        setAvailability(Object.fromEntries(availRows.map(a => [a.id, a.isAvailable])));
+        const mergedFp = loadFloorplan(wsRows, remoteFp);
+        setFloorplan(mergedFp);
+        saveFloorplan(mergedFp);
+        loadedEntitiesRef.current.add(cacheKey);
+        return;
+      }
 
       if (tab === 'tariffs') {
-        const tariffRows = await api.tariffs();
+        const tariffRows = await getTariffs();
         if (signal.aborted) return;
         setTariffs(tariffRows);
-        loadedTabsRef.current.add(cacheKey);
+        loadedEntitiesRef.current.add(cacheKey);
         return;
       }
 
       if (tab === 'gallery') {
-        const res = await api.gallery(0, 100, signal);
+        const images = loadedEntitiesRef.current.has('gallery')
+          ? galleryImages
+          : (await api.gallery(0, 100, signal)).content;
         if (signal.aborted) return;
-        setGalleryImages(res.content);
-        loadedTabsRef.current.add(cacheKey);
+        setGalleryImages(images);
+        loadedEntitiesRef.current.add('gallery');
         return;
       }
     }
@@ -401,8 +466,10 @@ export function AdminModal({
       .finally(() => {
         if (!signal.aborted) setLoading(false);
       });
+
     return () => controller.abort();
-  }, [tab, page, revision]);
+  }, [tab, page, userSearch, revision]);
+
 
   const bookingPayments = useMemo(
     () => new Map(payments.filter(p => p.bookingId != null).map(p => [p.bookingId!, p])),
@@ -442,15 +509,15 @@ export function AdminModal({
       } else if (bookingStatusFilter !== 'ALL' && displayStatus !== bookingStatusFilter) {
         return false;
       }
-            if (bookingPaymentFilter === 'ACTION_REQUIRED') {
-              const needsPayment = payStatus === 'UNPAID' && displayStatus !== 'CANCELLED';
-              const needsRefund = payStatus === 'REFUND_PENDING';
-              if (!needsPayment && !needsRefund) return false;
-            } else if (bookingPaymentFilter === 'UNPAID') {
-              if (payStatus !== 'UNPAID' || displayStatus === 'CANCELLED') return false;
-            } else if (bookingPaymentFilter !== 'ALL' && payStatus !== bookingPaymentFilter) {
-              return false;
-            }
+      if (bookingPaymentFilter === 'ACTION_REQUIRED') {
+        const needsPayment = payStatus === 'UNPAID' && displayStatus !== 'CANCELLED';
+        const needsRefund = payStatus === 'REFUND_PENDING';
+        if (!needsPayment && !needsRefund) return false;
+      } else if (bookingPaymentFilter === 'UNPAID') {
+        if (payStatus !== 'UNPAID' || displayStatus === 'CANCELLED') return false;
+      } else if (bookingPaymentFilter !== 'ALL' && payStatus !== bookingPaymentFilter) {
+        return false;
+      }
       return true;
     });
 
@@ -472,15 +539,15 @@ export function AdminModal({
       } else if (subStatusFilter !== 'ALL' && sub.status !== subStatusFilter) {
         return false;
       }
-            if (subPaymentFilter === 'ACTION_REQUIRED') {
-              const needsPayment = payStatus === 'UNPAID' && sub.status !== 'CANCELLED';
-              const needsRefund = payStatus === 'REFUND_PENDING';
-              if (!needsPayment && !needsRefund) return false;
-            } else if (subPaymentFilter === 'UNPAID') {
-              if (payStatus !== 'UNPAID' || sub.status === 'CANCELLED') return false;
-            } else if (subPaymentFilter !== 'ALL' && payStatus !== subPaymentFilter) {
-              return false;
-            }
+      if (subPaymentFilter === 'ACTION_REQUIRED') {
+        const needsPayment = payStatus === 'UNPAID' && sub.status !== 'CANCELLED';
+        const needsRefund = payStatus === 'REFUND_PENDING';
+        if (!needsPayment && !needsRefund) return false;
+      } else if (subPaymentFilter === 'UNPAID') {
+        if (payStatus !== 'UNPAID' || sub.status === 'CANCELLED') return false;
+      } else if (subPaymentFilter !== 'ALL' && payStatus !== subPaymentFilter) {
+        return false;
+      }
       return true;
     });
 
@@ -646,6 +713,8 @@ export function AdminModal({
     setError('');
     setNotice('');
     setConfirm(null);
+    setUserSearchInput('');
+    setUserSearch('');
   }
   function ask(action: Action) {
     setError('');
@@ -691,10 +760,10 @@ export function AdminModal({
       } else if (confirm.type === 'deleteWorkspace') {
         await api.deleteWorkspace(confirm.workspace.id);
         if (floorplan.desks[confirm.workspace.id]) {
-               const nextDesks = { ...floorplan.desks };
-               delete nextDesks[confirm.workspace.id];
-               await persistFloorplan({ ...floorplan, desks: nextDesks });
-             }
+          const nextDesks = { ...floorplan.desks };
+          delete nextDesks[confirm.workspace.id];
+          await persistFloorplan({ ...floorplan, desks: nextDesks });
+        }
         setNotice(`Робоче місце «${confirm.workspace.name}» видалено.`);
       } else if (confirm.type === 'deleteTariff') {
         await api.deleteTariff(confirm.tariff.id);
@@ -887,6 +956,10 @@ export function AdminModal({
       setBusy(false);
     }
   }
+  function tariffTaken(ws: WorkspaceType, bt: BookingType, exceptId?: number) {
+    return tariffs.some(t => t.workspaceType === ws && t.bookingType === bt && t.id !== exceptId);
+  }
+  const hasFreeTariff = tariffOptions.some(opt => !tariffTaken(opt.ws, opt.bt));
 
   function openTariffModal(mode: 'create' | 'edit', item?: Tariff) {
     setError('');
@@ -898,13 +971,13 @@ export function AdminModal({
       setTfPrice(String(item.price));
       return;
     }
-        const allAllowed: Array<{ ws: WorkspaceType; bt: BookingType; defaultPrice: string }> = [
-          { ws: 'DESK', bt: 'HOURLY', defaultPrice: '150' },
-          { ws: 'DESK', bt: 'HALF_DAY', defaultPrice: '350' },
-          { ws: 'DESK', bt: 'DAILY', defaultPrice: '500' },
-          { ws: 'DESK', bt: 'SUBSCRIPTION', defaultPrice: '3500' },
-          { ws: 'MEETING_ROOM', bt: 'HOURLY', defaultPrice: '200' },
-        ];
+    const allAllowed: Array<{ ws: WorkspaceType; bt: BookingType; defaultPrice: string }> = [
+      { ws: 'DESK', bt: 'HOURLY', defaultPrice: '150' },
+      { ws: 'DESK', bt: 'HALF_DAY', defaultPrice: '350' },
+      { ws: 'DESK', bt: 'DAILY', defaultPrice: '500' },
+      { ws: 'DESK', bt: 'SUBSCRIPTION', defaultPrice: '3500' },
+      { ws: 'MEETING_ROOM', bt: 'HOURLY', defaultPrice: '200' },
+    ];
     const free = allAllowed.find(
       opt => !tariffs.some(t => t.workspaceType === opt.ws && t.bookingType === opt.bt),
     );
@@ -915,6 +988,11 @@ export function AdminModal({
   async function handleTariffSubmit(e: FormEvent) {
     e.preventDefault();
     if (!tariffModal || busy) return;
+    if (!tariffOptions.some(opt => opt.ws === tfWorkspaceType && opt.bt === tfBookingType) ||
+      tariffTaken(tfWorkspaceType, tfBookingType, tariffModal.item?.id)) {
+      setError('Тариф для цієї категорії та одиниці часу недоступний для створення. Відредагуйте чинний тариф.');
+      return;
+    }
     const numericPrice = Number(tfPrice);
     if (Number.isNaN(numericPrice) || numericPrice < 0) {
       setError('Введіть коректну вартість.');
@@ -1041,54 +1119,84 @@ export function AdminModal({
         </button>
       </div>
 
-      {!loading && !loadError && tab === 'bookings' && (
+      {!loadError && tab === 'users' && (
         <div className="admin-filters">
-          <label>
-            Статус бронювання
-            <select
-              value={bookingStatusFilter}
-              onChange={e => {
-                setBookingStatusFilter(e.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="UPCOMING">Майбутні / активні</option>
-              <option value="ALL">Всі статуси</option>
-              <option value="COMPLETED">Завершено</option>
-              <option value="CANCELLED">Скасовано</option>
-            </select>
+          <label style={{ flex: 1, minWidth: 260 }}>
+            Пошук користувача
+            <input
+              type="search"
+              value={userSearchInput}
+              placeholder="Ім’я, email або телефон…"
+              onChange={e => setUserSearchInput(e.target.value)}
+            />
           </label>
 
-           <label>
-            Статус оплати
-            <select
-              value={bookingPaymentFilter}
-              onChange={e => handleBookingPaymentFilterChange(e.target.value)}
-            >
-              <option value="ALL">Всі оплати</option>
-              <option value="ACTION_REQUIRED">Потребують дій (Не сплачено / Повернення)</option>
-              <option value="PAID">Сплачено</option>
-              <option value="UNPAID">Не сплачено</option>
-              <option value="REFUND_PENDING">Очікує повернення</option>
-              <option value="REFUNDED">Повернено</option>
-            </select>
-          </label>
-
-          {(bookingStatusFilter !== 'UPCOMING' || bookingPaymentFilter !== 'ALL') && (
+          {userSearchInput && (
             <button
               type="button"
               className="text-button muted-link reset-filters-btn"
               onClick={() => {
-                setBookingStatusFilter('UPCOMING');
-                setBookingPaymentFilter('ALL');
+                setUserSearchInput('');
+                setUserSearch('');
                 setPage(0);
               }}
             >
-              Скинути фільтри
+              Очистити пошук
             </button>
           )}
         </div>
-      )}
+      )
+      }
+
+      {
+        !loading && !loadError && tab === 'bookings' && (
+          <div className="admin-filters">
+            <label>
+              Статус бронювання
+              <select
+                value={bookingStatusFilter}
+                onChange={e => {
+                  setBookingStatusFilter(e.target.value);
+                  setPage(0);
+                }}
+              >
+                <option value="UPCOMING">Майбутні / активні</option>
+                <option value="ALL">Всі статуси</option>
+                <option value="COMPLETED">Завершено</option>
+                <option value="CANCELLED">Скасовано</option>
+              </select>
+            </label>
+
+            <label>
+              Статус оплати
+              <select
+                value={bookingPaymentFilter}
+                onChange={e => handleBookingPaymentFilterChange(e.target.value)}
+              >
+                <option value="ALL">Всі оплати</option>
+                <option value="ACTION_REQUIRED">Потребують дій (Не сплачено / Повернення)</option>
+                <option value="PAID">Сплачено</option>
+                <option value="UNPAID">Не сплачено</option>
+                <option value="REFUND_PENDING">Очікує повернення</option>
+                <option value="REFUNDED">Повернено</option>
+              </select>
+            </label>
+
+            {(bookingStatusFilter !== 'UPCOMING' || bookingPaymentFilter !== 'ALL') && (
+              <button
+                type="button"
+                className="text-button muted-link reset-filters-btn"
+                onClick={() => {
+                  setBookingStatusFilter('UPCOMING');
+                  setBookingPaymentFilter('ALL');
+                  setPage(0);
+                }}
+              >
+                Скинути фільтри
+              </button>
+            )}
+          </div>
+        )}
 
       {!loading && !loadError && tab === 'subscriptions' && (
         <div className="admin-filters">
@@ -1344,7 +1452,7 @@ export function AdminModal({
 
               <tbody>
                 {visibleBookings.map(booking => {
-                                    const client = clients[booking.userId];
+                  const client = clients[booking.userId];
                   const payment = bookingPayments.get(booking.id);
                   const workspace = workspaces.find(item => item.id === booking.workspaceId);
                   const status = bookingDisplayStatus(booking, now);
@@ -1382,17 +1490,17 @@ export function AdminModal({
                           {statusText(status)}
                         </span>
                       </td>
-                                            <td>
-                                              <span className={`status ${isPaid ? 'active' : 'pending'}`}>{statusText(payStatus)}</span>
-                                              {payStatus === 'UNPAID' && status !== 'CANCELLED' && (() => {
-                                                const { deadline } = bookingPaymentWindow({
-                                                  ...booking,
-                                                  createdAt: booking.createdAt ?? payment?.createdAt ?? null,
-                                                });
-                                                const label = shortDeadlineText(deadline);
-                                                return label ? <small style={{ display: 'block', marginTop: 4 }}>{label}</small> : null;
-                                              })()}
-                                            </td>
+                      <td>
+                        <span className={`status ${isPaid ? 'active' : 'pending'}`}>{statusText(payStatus)}</span>
+                        {payStatus === 'UNPAID' && status !== 'CANCELLED' && (() => {
+                          const { deadline } = bookingPaymentWindow({
+                            ...booking,
+                            createdAt: booking.createdAt ?? payment?.createdAt ?? null,
+                          });
+                          const label = shortDeadlineText(deadline);
+                          return label ? <small style={{ display: 'block', marginTop: 4 }}>{label}</small> : null;
+                        })()}
+                      </td>
 
                       <td>
                         {payment?.status === 'REFUND_PENDING' ? (
@@ -1507,7 +1615,7 @@ export function AdminModal({
 
               <tbody>
                 {visibleSubscriptions.map(item => {
-                                    const client = clients[item.userId];
+                  const client = clients[item.userId];
                   const workspace = workspaces.find(w => w.id === item.workspaceId);
                   const payment = subscriptionPayments.get(item.id);
                   const amount = payment?.amount ?? monthlySubPrice;
@@ -1529,22 +1637,22 @@ export function AdminModal({
                       <td>
                         З {item.startDate} до {item.endDate}
                       </td>
-                                            <td>
-                                              <span
-                                                className={`status ${item.status === 'ACTIVE'
-                                                  ? 'active'
-                                                  : item.status === 'CANCELLED'
-                                                    ? 'cancelled'
-                                                    : 'completed'
-                                                  }`}
-                                              >
-                                                {statusText(item.status)}
-                                              </span>
-                                              {item.status === 'PENDING_PAYMENT' && (() => {
-                                                const label = subscriptionDeadlineText(item, payment?.createdAt);
-                                                return label ? <small style={{ display: 'block', marginTop: 4 }}>{label}</small> : null;
-                                              })()}
-                                            </td>
+                      <td>
+                        <span
+                          className={`status ${item.status === 'ACTIVE'
+                            ? 'active'
+                            : item.status === 'CANCELLED'
+                              ? 'cancelled'
+                              : 'completed'
+                            }`}
+                        >
+                          {statusText(item.status)}
+                        </span>
+                        {item.status === 'PENDING_PAYMENT' && (() => {
+                          const label = subscriptionDeadlineText(item, payment?.createdAt);
+                          return label ? <small style={{ display: 'block', marginTop: 4 }}>{label}</small> : null;
+                        })()}
+                      </td>
 
                       <td>
                         <div className="sub-payment-cell">
@@ -1833,118 +1941,118 @@ export function AdminModal({
         </div>
       ) : tab === 'workspaces' ? (
         <div>
-                  <div className="admin-floorplan-box">
-                    <div className="admin-floorplan-toolbar">
-                      <div>
-                        <strong>Схема розміщення у залі ({floorplan.rows} × {floorplan.cols})</strong>
-                        <small className="muted" style={{ display: 'block' }}>
-                          {selectedMapItem !== null
-                            ? 'Натисніть на вільну клітинку (+), щоб перемістити обраний об’єкт'
-                            : 'Натисніть на стіл або зону відпочинку, щоб перемістити, або на «+», щоб додати новий стіл'}
-                        </small>
-                      </div>
-                      <div className="admin-grid-controls">
-                        <label>
-                          Ряди:
-                          <input
-                            type="number"
-                            min={2}
-                            max={10}
-                            value={floorplan.rows}
-                            onChange={e => updateGridSize(Number(e.target.value), floorplan.cols)}
-                          />
-                        </label>
-                        <label>
-                          Колонки:
-                          <input
-                            type="number"
-                            min={2}
-                            max={8}
-                            value={floorplan.cols}
-                            onChange={e => updateGridSize(floorplan.rows, Number(e.target.value))}
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          className="btn outline small"
-                          onClick={() => toggleRestZone('restLeft')}
-                        >
-                          {floorplan.restLeft ? 'Прибрати зону 1' : '+ Зона відпочинку 1'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn outline small"
-                          onClick={() => toggleRestZone('restRight')}
-                        >
-                          {floorplan.restRight ? 'Прибрати зону 2' : '+ Зона відпочинку 2'}
-                        </button>
-                      </div>
-                    </div>
+          <div className="admin-floorplan-box">
+            <div className="admin-floorplan-toolbar">
+              <div>
+                <strong>Схема розміщення у залі ({floorplan.rows} × {floorplan.cols})</strong>
+                <small className="muted" style={{ display: 'block' }}>
+                  {selectedMapItem !== null
+                    ? 'Натисніть на вільну клітинку (+), щоб перемістити обраний об’єкт'
+                    : 'Натисніть на стіл або зону відпочинку, щоб перемістити, або на «+», щоб додати новий стіл'}
+                </small>
+              </div>
+              <div className="admin-grid-controls">
+                <label>
+                  Ряди:
+                  <input
+                    type="number"
+                    min={2}
+                    max={10}
+                    value={floorplan.rows}
+                    onChange={e => updateGridSize(Number(e.target.value), floorplan.cols)}
+                  />
+                </label>
+                <label>
+                  Колонки:
+                  <input
+                    type="number"
+                    min={2}
+                    max={8}
+                    value={floorplan.cols}
+                    onChange={e => updateGridSize(floorplan.rows, Number(e.target.value))}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn outline small"
+                  onClick={() => toggleRestZone('restLeft')}
+                >
+                  {floorplan.restLeft ? 'Прибрати зону 1' : '+ Зона відпочинку 1'}
+                </button>
+                <button
+                  type="button"
+                  className="btn outline small"
+                  onClick={() => toggleRestZone('restRight')}
+                >
+                  {floorplan.restRight ? 'Прибрати зону 2' : '+ Зона відпочинку 2'}
+                </button>
+              </div>
+            </div>
 
-                    <div
-                      className="admin-grid-editor"
-                      style={{
-                        gridTemplateColumns: `repeat(${floorplan.cols}, minmax(0, 1fr))`,
-                        gridTemplateRows: `repeat(${floorplan.rows}, 78px)`,
-                      }}
+            <div
+              className="admin-grid-editor"
+              style={{
+                gridTemplateColumns: `repeat(${floorplan.cols}, minmax(0, 1fr))`,
+                gridTemplateRows: `repeat(${floorplan.rows}, 78px)`,
+              }}
+            >
+              {Array.from({ length: floorplan.rows * floorplan.cols }, (_, idx) => {
+                const row = Math.floor(idx / floorplan.cols) + 1;
+                const col = (idx % floorplan.cols) + 1;
+
+                const deskHere = workspaces.find(
+                  w => w.type === 'DESK' && floorplan.desks[w.id]?.row === row && floorplan.desks[w.id]?.col === col,
+                );
+                const isRestLeft = floorplan.restLeft?.row === row && floorplan.restLeft?.col === col;
+                const isRestRight = floorplan.restRight?.row === row && floorplan.restRight?.col === col;
+
+                if (deskHere) {
+                  const isSelected = selectedMapItem === deskHere.id;
+                  return (
+                    <button
+                      key={`${row}-${col}`}
+                      type="button"
+                      className={`admin-grid-cell occupied ${isSelected ? 'selected' : ''}`}
+                      onClick={() => setSelectedMapItem(isSelected ? null : deskHere.id)}
+                      title="Натисніть, щоб перемістити стіл"
                     >
-                      {Array.from({ length: floorplan.rows * floorplan.cols }, (_, idx) => {
-                        const row = Math.floor(idx / floorplan.cols) + 1;
-                        const col = (idx % floorplan.cols) + 1;
+                      <strong>{deskHere.name}</strong>
+                      <small>{isSelected ? 'Оберіть нову клітинку…' : 'Перемістити'}</small>
+                    </button>
+                  );
+                }
 
-                        const deskHere = workspaces.find(
-                          w => w.type === 'DESK' && floorplan.desks[w.id]?.row === row && floorplan.desks[w.id]?.col === col,
-                        );
-                        const isRestLeft = floorplan.restLeft?.row === row && floorplan.restLeft?.col === col;
-                        const isRestRight = floorplan.restRight?.row === row && floorplan.restRight?.col === col;
+                if (isRestLeft || isRestRight) {
+                  const zoneKey = isRestLeft ? 'restLeft' : 'restRight';
+                  const isSelected = selectedMapItem === zoneKey;
+                  return (
+                    <button
+                      key={`${row}-${col}`}
+                      type="button"
+                      className={`admin-grid-cell rest-zone ${isSelected ? 'selected' : ''}`}
+                      onClick={() => setSelectedMapItem(isSelected ? null : zoneKey)}
+                      title="Натисніть, щоб перемістити зону відпочинку"
+                    >
+                      <strong>Зона відпочинку</strong>
+                      <small>{isSelected ? 'Оберіть нову клітинку…' : 'Перемістити'}</small>
+                    </button>
+                  );
+                }
 
-                        if (deskHere) {
-                          const isSelected = selectedMapItem === deskHere.id;
-                          return (
-                            <button
-                              key={`${row}-${col}`}
-                              type="button"
-                              className={`admin-grid-cell occupied ${isSelected ? 'selected' : ''}`}
-                              onClick={() => setSelectedMapItem(isSelected ? null : deskHere.id)}
-                              title="Натисніть, щоб перемістити стіл"
-                            >
-                              <strong>{deskHere.name}</strong>
-                              <small>{isSelected ? 'Оберіть нову клітинку…' : 'Перемістити'}</small>
-                            </button>
-                          );
-                        }
-
-                        if (isRestLeft || isRestRight) {
-                          const zoneKey = isRestLeft ? 'restLeft' : 'restRight';
-                          const isSelected = selectedMapItem === zoneKey;
-                          return (
-                            <button
-                              key={`${row}-${col}`}
-                              type="button"
-                              className={`admin-grid-cell rest-zone ${isSelected ? 'selected' : ''}`}
-                              onClick={() => setSelectedMapItem(isSelected ? null : zoneKey)}
-                              title="Натисніть, щоб перемістити зону відпочинку"
-                            >
-                              <strong>Зона відпочинку</strong>
-                              <small>{isSelected ? 'Оберіть нову клітинку…' : 'Перемістити'}</small>
-                            </button>
-                          );
-                        }
-
-                        return (
-                          <button
-                            key={`${row}-${col}`}
-                            type="button"
-                            className={`admin-grid-cell empty ${selectedMapItem !== null ? 'target' : ''}`}
-                            onClick={() => handleAdminCellClick(row, col)}
-                          >
-                            <span>+</span>
-                            <small>Ряд {row}, кол. {col}</small>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                return (
+                  <button
+                    key={`${row}-${col}`}
+                    type="button"
+                    className={`admin-grid-cell empty ${selectedMapItem !== null ? 'target' : ''}`}
+                    onClick={() => handleAdminCellClick(row, col)}
+                  >
+                    <span>+</span>
+                    <small>Ряд {row}, кол. {col}</small>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           {workspaces.length ? (
             <div className="table-scroll">
@@ -2121,6 +2229,8 @@ export function AdminModal({
             })}
           </div>
 
+          <p className="muted">Для кожної категорії та формату можна створити один тариф. Для переговорної кімнати доступна лише погодинна оплата. Вартість чинного тарифу можна змінити через «Редагувати».</p>
+          {!hasFreeTariff && <p className="muted">Усі доступні формати вже мають тарифи.</p>}
           <div className="admin-footer-bar">
             <span className="muted">Список усіх тарифів ({tariffs.length})</span>
             {/* <button type="button" className="btn small" disabled={busy} onClick={() => openTariffModal('create')}>
@@ -2185,62 +2295,62 @@ export function AdminModal({
         </Modal>
       )}
       {/* Вкладена модалка: Редагувати / Додати робоче місце */}
-            {/* Вкладена модалка: Редагувати / Додати робоче місце */}
-            {workspaceModal && (
-              <Modal
-                title={workspaceModal.mode === 'edit' ? 'Редагувати робоче місце' : 'Додати робоче місце'}
-                onClose={() => !busy && setWorkspaceModal(null)}
+      {/* Вкладена модалка: Редагувати / Додати робоче місце */}
+      {workspaceModal && (
+        <Modal
+          title={workspaceModal.mode === 'edit' ? 'Редагувати робоче місце' : 'Додати робоче місце'}
+          onClose={() => !busy && setWorkspaceModal(null)}
+        >
+          {error && <Alert>{error}</Alert>}
+          <form className="form" onSubmit={handleWorkspaceSubmit}>
+            <label>
+              Зона / тип приміщення
+              <select
+                value={wsType}
+                disabled={busy}
+                onChange={e => setWsType(e.target.value as WorkspaceType)}
               >
-                {error && <Alert>{error}</Alert>}
-                <form className="form" onSubmit={handleWorkspaceSubmit}>
-                  <label>
-                    Зона / тип приміщення
-                    <select
-                      value={wsType}
-                      disabled={busy}
-                      onChange={e => setWsType(e.target.value as WorkspaceType)}
-                    >
-                      <option value="DESK">Загальна зала (1 чол.)</option>
-                      <option value="MEETING_ROOM">Окрема кімната (6 чол.)</option>
-                    </select>
-                  </label>
+                <option value="DESK">Загальна зала (1 чол.)</option>
+                <option value="MEETING_ROOM">Окрема кімната (6 чол.)</option>
+              </select>
+            </label>
 
-                  <label>
-                    Назва місця на сайті
-                    <input
-                      type="text"
-                      value={wsName}
-                      placeholder="Наприклад: Стіл біля вікна або Місце №1"
-                      required
-                      disabled={busy}
-                      onChange={e => setWsName(e.target.value)}
-                    />
-                  </label>
+            <label>
+              Назва місця на сайті
+              <input
+                type="text"
+                value={wsName}
+                placeholder="Наприклад: Стіл біля вікна або Місце №1"
+                required
+                disabled={busy}
+                onChange={e => setWsName(e.target.value)}
+              />
+            </label>
 
-                  {wsType === 'DESK' && wsCoord && (
-                    <p className="muted" style={{ margin: 0 }}>
-                      Позиція на схемі: <strong>Ряд {wsCoord.row}, колонка {wsCoord.col}</strong> (можна перемістити на схемі вище).
-                    </p>
-                  )}
-
-                  <div className="actions align-right">
-                    <button
-                      type="button"
-                      className="btn outline small"
-                      disabled={busy}
-                      onClick={() => setWorkspaceModal(null)}
-                    >
-                      Скасувати
-                    </button>
-                    <button type="submit" className="btn small" disabled={busy}>
-                      {busy ? 'Збереження…' : 'Зберегти'}
-                    </button>
-                  </div>
-                </form>
-              </Modal>
+            {wsType === 'DESK' && wsCoord && (
+              <p className="muted" style={{ margin: 0 }}>
+                Позиція на схемі: <strong>Ряд {wsCoord.row}, колонка {wsCoord.col}</strong> (можна перемістити на схемі вище).
+              </p>
             )}
 
-            {/* Вкладена модалка: Створити / Редагувати тариф */}
+            <div className="actions align-right">
+              <button
+                type="button"
+                className="btn outline small"
+                disabled={busy}
+                onClick={() => setWorkspaceModal(null)}
+              >
+                Скасувати
+              </button>
+              <button type="submit" className="btn small" disabled={busy}>
+                {busy ? 'Збереження…' : 'Зберегти'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Вкладена модалка: Створити / Редагувати тариф */}
       {tariffModal && (() => {
         const isDuplicate = tariffs.some(
           t =>
@@ -2259,6 +2369,7 @@ export function AdminModal({
                 Тариф для цієї категорії та одиниці часу вже існує. Відредагуйте існуючий тариф або видаліть його перед створенням нового.
               </Alert>
             )}
+            <p className="muted">Оберіть вільний формат. Для зміни вартості наявного тарифу використовуйте «Редагувати».</p>
             <form className="form" onSubmit={handleTariffSubmit}>
               <label>
                 Категорія (бейдж)
@@ -2268,11 +2379,14 @@ export function AdminModal({
                   onChange={e => {
                     const nextType = e.target.value as WorkspaceType;
                     setTfWorkspaceType(nextType);
-                    if (nextType === 'MEETING_ROOM') setTfBookingType('HOURLY');
+                    const nextOption = tariffOptions.find(opt => opt.ws === nextType &&
+                      !tariffTaken(opt.ws, opt.bt, tariffModal.item?.id) && opt.bt === tfBookingType)
+                      ?? tariffOptions.find(opt => opt.ws === nextType && !tariffTaken(opt.ws, opt.bt, tariffModal.item?.id));
+                    if (nextOption) setTfBookingType(nextOption.bt);
                   }}
                 >
-                  <option value="DESK">Робоче місце</option>
-                  <option value="MEETING_ROOM">Окрема кімната</option>
+                  <option value="DESK" disabled={!tariffOptions.some(opt => opt.ws === 'DESK' && !tariffTaken(opt.ws, opt.bt, tariffModal.item?.id))}>Робоче місце</option>
+                  <option value="MEETING_ROOM" disabled={tariffTaken('MEETING_ROOM', 'HOURLY', tariffModal.item?.id)}>Окрема кімната</option>
                 </select>
               </label>
               <div className="form-row">
@@ -2288,19 +2402,19 @@ export function AdminModal({
                     onChange={e => setTfPrice(e.target.value)}
                   />
                 </label>
-              <label>
-                                Одиниця (година/півдня/день/місяць)
-                                <select
-                                  value={tfBookingType}
-                                  disabled={busy || tfWorkspaceType === 'MEETING_ROOM'}
-                                  onChange={e => setTfBookingType(e.target.value as BookingType)}
-                                >
-                                  <option value="HOURLY">година</option>
-                                  <option value="HALF_DAY">півдня</option>
-                                  <option value="DAILY">день</option>
-                                  <option value="SUBSCRIPTION">місяць</option>
-                                </select>
-                              </label>
+                <label>
+                  Одиниця (година/півдня/день/місяць)
+                  <select
+                    value={tfBookingType}
+                    disabled={busy || tfWorkspaceType === 'MEETING_ROOM'}
+                    onChange={e => setTfBookingType(e.target.value as BookingType)}
+                  >
+                    <option value="HOURLY">година</option>
+                    <option value="HALF_DAY">півдня</option>
+                    <option value="DAILY">день</option>
+                    <option value="SUBSCRIPTION">місяць</option>
+                  </select>
+                </label>
               </div>
               <div className="actions align-right">
                 <button type="button" className="btn outline small" disabled={busy} onClick={() => setTariffModal(null)}>

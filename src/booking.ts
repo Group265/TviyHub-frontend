@@ -128,6 +128,15 @@ export function nextBookingSlot(now = new Date()): { date: string; start: string
   if (isWeekend(today) || hour > 18) return { date: nextWorkingDay(isWeekend(today) ? today : followingDay(today)), start: '09:00' };
   return { date: today, start: `${String(hour).padStart(2,'0')}:00` };
 }
+// Half-day bookings always start at one of the two fixed shifts.
+export function nextHalfDaySlot(date = venueToday(), now = new Date()): { date: string; start: string } {
+  const today = venueToday(now);
+  const chosen = /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date + 'T12:00:00Z')) && date >= today ? date : today;
+  const working = nextWorkingDay(chosen);
+  if (!bookingValidation(working, '09:00', 5, 'HALF_DAY', now)) return { date: working, start: '09:00' };
+  if (!bookingValidation(working, '14:00', 5, 'HALF_DAY', now)) return { date: working, start: '14:00' };
+  return { date: nextWorkingDay(followingDay(working)), start: '09:00' };
+}
 export function bookingValidation(date: string, start: string, hours: number, type: BookingType, now = new Date()): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T12:00:00Z`))) return 'Оберіть дату.';
   if (date < venueToday(now)) return 'Оберіть сьогоднішню або майбутню дату.';

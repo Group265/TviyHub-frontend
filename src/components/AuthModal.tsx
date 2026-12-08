@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react';
 import { api } from '../api';
-import { errorMessage, normalizePhone, passwordsMismatch, phoneFormatError, phoneLengthError, phoneValidationError, requiredFieldMessage } from '../api/errors';
+import { errorMessage, passwordsMismatch, passwordValidationError, phoneFormatError, phoneLengthError, phoneValidationError, requiredFieldMessage } from '../api/errors';
 import { Alert, Modal, ukrainianFormValidation } from './ui';
 
 export function AuthModal({ onClose, onLogin }: { onClose: () => void; onLogin: () => Promise<void> }) {
@@ -31,13 +31,17 @@ export function AuthModal({ onClose, onLogin }: { onClose: () => void; onLogin: 
         setError(requiredFieldMessage(confirmationField));
         return;
       }
+      if (hasConfirmation) {
+        const validationError = passwordValidationError(password) || passwordValidationError(confirmation);
+        if (validationError) { setError(validationError); return; }
+      }
       if (hasConfirmation && password !== confirmation) {
         setError(passwordsMismatch);
         return;
       }
       if (mode === 'login') { await api.login(email.trim(), password); await onLogin(); onClose(); }
       if (mode === 'register') {
-        const phone = normalizePhone(value('phone'));
+        const phone = String(form.get('phone') ?? '');
         const validationError = phoneValidationError(phone);
         if (validationError) { setError(validationError); return; }
         const registration = await api.register({
@@ -94,12 +98,12 @@ export function AuthModal({ onClose, onLogin }: { onClose: () => void; onLogin: 
       </>}
       <label>Пошта<input name="email" type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="Адреса електронної пошти" /></label>
       {(mode === 'verify' || mode === 'reset') && <label>Код із листа<input name="code" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} placeholder="000000" /></label>}
-      {(mode === 'login' || mode === 'register' || mode === 'reset') && <label>{mode === 'reset' ? 'Новий пароль' : 'Пароль'}<input name="password" type="password" required minLength={mode === 'login' ? 1 : 8} maxLength={mode === 'login' ? undefined : 72} onChange={clearConfirmationError} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="••••••••" /></label>}
+      {(mode === 'login' || mode === 'register' || mode === 'reset') && <label>{mode === 'reset' ? 'Новий пароль' : 'Пароль'}<input name="password" type="password" required minLength={mode === 'login' ? 1 : 8} onChange={clearConfirmationError} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="••••••••" /></label>}
       {hasConfirmation && <div>
         <label>
           {mode === 'reset' ? 'Підтвердження нового пароля' : 'Повторіть пароль'}
           <input
-            name={confirmationField} type="password" required minLength={8} maxLength={72} autoComplete="new-password"
+            name={confirmationField} type="password" required minLength={8} autoComplete="new-password"
             aria-invalid={confirmationError || undefined}
             aria-describedby={confirmationError ? confirmationErrorId : undefined}
             onChange={clearConfirmationError}

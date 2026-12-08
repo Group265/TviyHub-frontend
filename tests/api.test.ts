@@ -101,7 +101,7 @@ describe('backend error and history responses', () => {
         },
       }, 400)));
       await expect(request('/auth/register').catch(errorMessage)).resolves.toBe(
-        'Введіть номер телефону в міжнародному форматі, наприклад +380671234567. Повторіть пароль.',
+        'Введіть номер телефону в міжнародному форматі без пробілів та дефісів, наприклад +380671234567. Повторіть пароль.',
       );
     },
   );
@@ -118,7 +118,7 @@ describe('backend error and history responses', () => {
     }), { status: 400, headers: { 'Content-Type': 'application/problem+json' } }));
     vi.stubGlobal('fetch', fetcher);
     await expect(api.requestChange('phone', { newPhone: '0671234567' }).catch(errorMessage)).resolves.toBe(
-      'Введіть номер телефону в міжнародному форматі, наприклад +380671234567.',
+      'Введіть номер телефону в міжнародному форматі без пробілів та дефісів, наприклад +380671234567.',
     );
   });
 
@@ -148,6 +148,22 @@ describe('registration and email verification', () => {
     expect(phoneValidationError('+012345678')).toBe(phoneFormatError);
     expect(phoneValidationError('123456789')).toBe(phoneFormatError);
     expect(normalizePhone('+380 (67) 123-45-67')).toBe('+380671234567');
+    for (const phone of ['+380 67 123 45 67', '+380-67-123-45-67', ' +380671234567', '+380671234567 ', '+380671234567\n', '+380(67)1234567']) {
+      expect(phoneValidationError(phone)).toBe(phoneFormatError);
+    }
+    expect(phoneValidationError('+380671234567')).toBe('');
+  });
+
+  it('rejects passwords exceeding 72 characters or 72 UTF-8 bytes without truncation', async () => {
+    const { passwordValidationError, passwordLengthError, passwordBytesError } = await import('../src/api/errors');
+    expect(passwordValidationError('a'.repeat(7))).toBe(passwordLengthError);
+    expect(passwordValidationError('a'.repeat(8))).toBe('');
+    expect(passwordValidationError('a'.repeat(72))).toBe('');
+    expect(passwordValidationError('a'.repeat(73))).toBe(passwordLengthError);
+    expect(passwordValidationError('ї'.repeat(36))).toBe('');
+    expect(passwordValidationError('ї'.repeat(37))).toBe(passwordBytesError);
+    expect(passwordValidationError('😀'.repeat(18))).toBe('');
+    expect(passwordValidationError('😀'.repeat(19))).toBe(passwordBytesError);
   });
 
   it('sends password confirmation and signs in with the returned verification tokens', async () => {

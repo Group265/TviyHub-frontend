@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { api } from '../api';
 import { errorMessage, isBookingAvailabilityConflict, isUnconfirmedWrite } from '../api/errors';
 import type { BookingType, Tariff, User, Workspace } from '../api/types';
-import { bookingPayload, bookingPaymentWindow, bookingValidation, displayWorkspace, endTime, money, nextBookingSlot, nextWorkingDay, paymentDeadlineText, statusText, venueDateTime, venueToday } from '../booking';
+import { bookingPayload, bookingPaymentWindow, bookingValidation, displayWorkspace, endTime, money, nextBookingSlot, nextHalfDaySlot, nextWorkingDay, paymentDeadlineText, statusText, venueDateTime, venueToday } from '../booking';
 import { getPaymentId, myBookingsPath, startCheckout } from '../checkout';
 import { Alert, Icon, Modal, ukrainianFormValidation } from './ui';
 import { useVenueClock } from '../useVenueClock';
@@ -12,6 +13,7 @@ interface BookingModalProps {
   workspaces: Workspace[];
   user: User;
   tariffs: Tariff[];
+  tariffsLoaded: boolean;
   initialType: BookingType;
   initialDate: string;
   initialStart: string;
@@ -22,12 +24,13 @@ interface BookingModalProps {
 interface Quote { key: string; price: number; available: boolean | null }
 interface PaymentSummary { ids: number[]; amount: number; deadline: string | null; latest: string | null }
 
-export function BookingModal({ workspace: initialWorkspace, workspaces, user, tariffs, initialType, initialDate, initialStart, initialHours, onClose, onCreated }: BookingModalProps) {
+export function BookingModal({ workspace: initialWorkspace, workspaces, user, tariffs, tariffsLoaded, initialType, initialDate, initialStart, initialHours, onClose, onCreated }: BookingModalProps) {
   const [workspaceId, setWorkspaceId] = useState<number | null>(initialWorkspace?.id ?? null);
   const [type, setType] = useState<BookingType>(initialWorkspace?.type === 'MEETING_ROOM' ? 'HOURLY' : initialType);
-  const [date, setDate] = useState(initialDate || nextWorkingDay());
-  const [start, setStart] = useState(initialStart);
-  const [hours, setHours] = useState(initialHours);
+  const [initialHalfDay] = useState(() => initialType === 'HALF_DAY' && initialWorkspace?.type !== 'MEETING_ROOM' ? nextHalfDaySlot(initialDate) : null);
+  const [date, setDate] = useState(initialHalfDay?.date || initialDate || nextWorkingDay());
+  const [start, setStart] = useState(initialHalfDay?.start ?? initialStart);
+  const [hours, setHours] = useState(initialType === 'HALF_DAY' && initialWorkspace?.type !== 'MEETING_ROOM' ? 5 : initialHours);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -51,6 +54,18 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
     const targetWorkspaceType = workspace?.type ?? 'DESK';
     const availableBookingTypes = useMemo(() => {
       const active = new Set(
+<<<<<<< HEAD
+        tariffs.filter(t => t.workspaceType === targetWorkspaceType && (t.bookingType !== 'SUBSCRIPTION' || user.role === 'USER')).map(t => t.bookingType),
+      );
+      if (!tariffsLoaded) {
+        return new Set<BookingType>(
+          targetWorkspaceType === 'MEETING_ROOM' ? ['HOURLY'] : user.role === 'USER' ? ['HOURLY', 'DAILY', 'SUBSCRIPTION', ...(initialType === 'HALF_DAY' ? ['HALF_DAY' as const] : [])] : ['HOURLY', 'DAILY', ...(initialType === 'HALF_DAY' ? ['HALF_DAY' as const] : [])],
+        );
+      }
+      return active;
+    }, [tariffs, targetWorkspaceType, tariffsLoaded, user.role, initialType]);
+    const activeType = availableBookingTypes.has(type);
+=======
         tariffs.filter(t => t.workspaceType === targetWorkspaceType).map(t => t.bookingType),
       );
       if (active.size === 0) {
@@ -60,6 +75,7 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
       }
       return active;
     }, [tariffs, targetWorkspaceType]);
+>>>>>>> 144d9a79b65bd13fd9a9a6deca4bbf5adbe32f32
 
     useEffect(() => {
       if (!availableBookingTypes.has(type)) {
@@ -68,14 +84,27 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
         );
         if (fallback && fallback !== type) {
           setType(fallback);
+<<<<<<< HEAD
+          if (fallback === 'HALF_DAY') {
+            const slot = nextHalfDaySlot(date);
+            setDate(slot.date);
+            setStart(slot.start);
+            setHours(5);
+          }
+          if (fallback === 'HOURLY' && hours > 4) setHours(1);
+        }
+      }
+    }, [availableBookingTypes, type, hours, date]);
+=======
           if (fallback === 'HOURLY' && hours > 4) setHours(1);
         }
       }
     }, [availableBookingTypes, type, hours]);
+>>>>>>> 144d9a79b65bd13fd9a9a6deca4bbf5adbe32f32
   useEffect(() => {
     if (success) return;
     setQuote(null); setError('');
-    if (!workspace || !payload || validation) { setChecking(false); return; }
+    if (!workspace || !payload || validation || !activeType) { setChecking(false); return; }
     const controller = new AbortController(); setChecking(true);
     if (type === 'SUBSCRIPTION') {
       setQuote({ key: quoteKey, price: monthlyTariff ? Number(monthlyTariff.price) : 3500, available: null });
@@ -100,15 +129,14 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
       .catch(err => { if (!controller.signal.aborted) setError(errorMessage(err, 'Не вдалося перевірити доступність або вартість бронювання.')); })
       .finally(() => { if (!controller.signal.aborted) setChecking(false); });
     return () => controller.abort();
-  }, [payload, date, start, hours, type, validation, workspace?.id, quoteKey, retry, success, monthlyTariff?.price]);
+  }, [payload, date, start, hours, type, validation, activeType, workspace?.id, quoteKey, retry, success, monthlyTariff?.price]);
   async function submit(e: FormEvent) {
     e.preventDefault();
     const currentValidation = bookingValidation(date, start, hours, type);
     if (currentValidation) { setError(currentValidation); return; }
-    if (!workspace || !payload || busy || checking || validation || price === null || (type !== 'SUBSCRIPTION' && available !== true)) return;
+    if (!workspace || !payload || busy || checking || validation || !activeType || price === null || (type !== 'SUBSCRIPTION' && available !== true)) return;
     setBusy(true); setError('');
     let createdPayment: PaymentSummary | null = null;
-    let openingCheckout = false;
     try {
       if (type === 'SUBSCRIPTION') {
         const result = await api.subscribe(workspace.id, date);
@@ -137,7 +165,6 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
       setPayment(createdPayment);
       onCreated();
       if (paymentMethod === 'stripe' && createdPayment && canOpenCheckout(createdPayment)) {
-        openingCheckout = true;
         await openCheckout(createdPayment);
       }
     } catch (err) {
@@ -151,7 +178,7 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
         setQuote(current => current?.key === quoteKey ? { ...current, available: false } : current);
       }
     }
-    finally { if (!openingCheckout) setBusy(false); }
+    finally { setBusy(false); }
   }
   function canOpenCheckout(details: PaymentSummary | null, time = new Date()) {
     return stripeAvailable && !!details?.ids.length && (!details.latest || details.latest > venueDateTime(time));
@@ -160,7 +187,9 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
     setBusy(true);
     setError('');
     try {
-      location.assign(await startCheckout(details.ids, user.id, type === 'SUBSCRIPTION' ? 'single' : 'batch'));
+      const url = await startCheckout(details.ids, user.id, type === 'SUBSCRIPTION' ? 'single' : 'batch');
+      flushSync(() => { setBusy(false); onClose(); });
+      location.assign(url);
     } catch (err) {
       setError(`Не вдалося відкрити сторінку оплати. ${errorMessage(err, 'Спробуйте ще раз.')}`);
       setBusy(false);
@@ -196,17 +225,31 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
           <optgroup label="Робочі столи">{choices.filter(w => w.type === 'DESK').map(w => <option key={w.id} value={w.id}>{displayWorkspace(w)}</option>)}</optgroup>
           {type === 'HOURLY' && choices.some(w => w.type === 'MEETING_ROOM') && <optgroup label="Переговорна">{choices.filter(w => w.type === 'MEETING_ROOM').map(w => <option key={w.id} value={w.id}>{displayWorkspace(w)}</option>)}</optgroup>}
         </select></label>
+<<<<<<< HEAD
+                <label>Формат<select disabled={busy || !availableBookingTypes.size} value={activeType ? type : ''} onChange={e => {
+                          const nextType = e.target.value as BookingType;
+                          setType(nextType);
+                          if (nextType === 'HALF_DAY') {
+                            const slot = nextHalfDaySlot(date, now);
+                            setDate(slot.date);
+                            setStart(slot.start);
+=======
                 <label>Формат<select disabled={busy} value={type} onChange={e => {
                           const nextType = e.target.value as BookingType;
                           setType(nextType);
                           if (nextType === 'HALF_DAY') {
                             const firstValid = !bookingValidation(date, '09:00', 5, 'HALF_DAY', now) ? '09:00' : '14:00';
                             setStart(firstValid);
+>>>>>>> 144d9a79b65bd13fd9a9a6deca4bbf5adbe32f32
                             setHours(5);
                           } else if (nextType === 'HOURLY' && hours > 4) {
                             setHours(1);
                           }
                         }}>
+<<<<<<< HEAD
+                          {!availableBookingTypes.size && <option value="">Немає доступних тарифів</option>}
+=======
+>>>>>>> 144d9a79b65bd13fd9a9a6deca4bbf5adbe32f32
                           {availableBookingTypes.has('HOURLY') && <option value="HOURLY">Погодинний</option>}
                           {availableBookingTypes.has('HALF_DAY') && <option value="HALF_DAY">Півдня (5 год.)</option>}
                           {availableBookingTypes.has('DAILY') && <option value="DAILY">Повний день</option>}
@@ -239,6 +282,12 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
         {type === 'SUBSCRIPTION' && <p className="muted">Один календарний місяць. Наявність місця на весь період перевіряється під час оформлення.</p>}
                 {validation && <Alert>{validation}{(type === 'HOURLY' || type === 'HALF_DAY') && <> <button type="button" disabled={busy} className="text-button" onClick={() => {
                   if (type === 'HALF_DAY') {
+<<<<<<< HEAD
+                    const slot = nextHalfDaySlot(date, now);
+                    setDate(slot.date);
+                    setStart(slot.start);
+                    setHours(5);
+=======
                     if (!bookingValidation(date, '14:00', 5, 'HALF_DAY', now)) {
                       setStart('14:00');
                       setHours(5);
@@ -248,6 +297,7 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
                       setStart('09:00');
                       setHours(5);
                     }
+>>>>>>> 144d9a79b65bd13fd9a9a6deca4bbf5adbe32f32
                   } else {
                     const slot = nextBookingSlot();
                     setDate(slot.date);
@@ -272,7 +322,7 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
           </label>
           {!stripeAvailable && <p id={paymentHint} className="muted">Онлайн-оплата наразі недоступна.</p>}
         </fieldset>
-        <button className="btn full" disabled={!workspace || busy || checking || !!validation || price === null || (type !== 'SUBSCRIPTION' && available !== true)}>{busy ? 'Оформлюємо…' : paymentMethod === 'stripe' ? 'Забронювати й оплатити' : 'Забронювати'}<Icon name="imgIconCalendar" /></button>
+        <button className="btn full" disabled={!workspace || busy || checking || !!validation || !activeType || price === null || (type !== 'SUBSCRIPTION' && available !== true)}>{busy ? 'Оформлюємо…' : paymentMethod === 'stripe' ? 'Забронювати й оплатити' : 'Забронювати'}<Icon name="imgIconCalendar" /></button>
         {error && type !== 'SUBSCRIPTION' && <button type="button" className="text-button" onClick={() => setRetry(v => v + 1)}>Оновити доступність і вартість</button>}
       </form>
     </>}

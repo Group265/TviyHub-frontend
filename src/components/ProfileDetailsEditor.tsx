@@ -28,10 +28,10 @@ export function ProfileDetailsEditor({ id, user, busy, onBusy, onUser, onSaved, 
   const emailErrorId = useId();
   const phoneErrorId = useId();
   const email = normalizeEmail(draft.email);
-  const phone = normalizePhone(draft.phone);
+  const phone = draft.phone;
   const sameEmail = email !== '' && email === normalizeEmail(user.email);
   const samePhone = phone !== '' && phone === normalizePhone(user.phone ?? '');
-  const phoneError = samePhone ? phoneReuseError : phone ? phoneValidationError(phone) : '';
+  const phoneError = phone ? phoneValidationError(phone) || (samePhone ? phoneReuseError : '') : '';
   const invalidContact = !contact && (sameEmail || !!phoneError);
 
   async function saveDetails(current: User, values: Draft, currentPassword = '') {

@@ -115,3 +115,14 @@ describe('Ukrainian labels for backend data', () => {
     expect(displayWorkspace({ id: 22, name: 'Meeting Room 2' })).toBe('Переговорна кімната №2');
   });
 });
+
+
+describe('half-day tariff starts', () => {
+  it('selects a valid shift and proceeds to the next workday after 14:00', async () => {
+    const { nextHalfDaySlot } = await import('../src/booking');
+    expect(nextHalfDaySlot('2026-12-07', new Date('2026-12-07T06:00:00Z'))).toEqual({ date: '2026-12-07', start: '09:00' });
+    expect(nextHalfDaySlot('2026-12-07', new Date('2026-12-07T09:00:00Z'))).toEqual({ date: '2026-12-07', start: '14:00' });
+    expect(nextHalfDaySlot('2026-12-07', new Date('2026-12-07T12:00:00Z'))).toEqual({ date: '2026-12-08', start: '09:00' });
+    expect(nextHalfDaySlot('2026-12-11', new Date('2026-12-11T12:00:00Z'))).toEqual({ date: '2026-12-14', start: '09:00' });
+  });
+});
