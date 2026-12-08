@@ -2107,14 +2107,14 @@ export function AdminModal({
                     >
                       Редагувати
                     </button>
-                    <button
+                    {/* <button
                       type="button"
                       className="text-button danger"
                       disabled={busy}
                       onClick={() => ask({ type: 'deleteTariff', tariff })}
                     >
                       Видалити
-                    </button>
+                    </button> */}
                   </div>
                 </article>
               );
@@ -2123,9 +2123,9 @@ export function AdminModal({
 
           <div className="admin-footer-bar">
             <span className="muted">Список усіх тарифів ({tariffs.length})</span>
-            <button type="button" className="btn small" disabled={busy} onClick={() => openTariffModal('create')}>
+            {/* <button type="button" className="btn small" disabled={busy} onClick={() => openTariffModal('create')}>
               Додати тариф +
-            </button>
+            </button> */}
           </div>
         </div>
       )}
