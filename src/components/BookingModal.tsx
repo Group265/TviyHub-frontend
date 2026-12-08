@@ -54,7 +54,6 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
     const targetWorkspaceType = workspace?.type ?? 'DESK';
     const availableBookingTypes = useMemo(() => {
       const active = new Set(
-<<<<<<< HEAD
         tariffs.filter(t => t.workspaceType === targetWorkspaceType && (t.bookingType !== 'SUBSCRIPTION' || user.role === 'USER')).map(t => t.bookingType),
       );
       if (!tariffsLoaded) {
@@ -65,17 +64,6 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
       return active;
     }, [tariffs, targetWorkspaceType, tariffsLoaded, user.role, initialType]);
     const activeType = availableBookingTypes.has(type);
-=======
-        tariffs.filter(t => t.workspaceType === targetWorkspaceType).map(t => t.bookingType),
-      );
-      if (active.size === 0) {
-        return new Set<BookingType>(
-          targetWorkspaceType === 'MEETING_ROOM' ? ['HOURLY'] : ['HOURLY', 'DAILY', 'SUBSCRIPTION'],
-        );
-      }
-      return active;
-    }, [tariffs, targetWorkspaceType]);
->>>>>>> 144d9a79b65bd13fd9a9a6deca4bbf5adbe32f32
 
     useEffect(() => {
       if (!availableBookingTypes.has(type)) {
@@ -84,7 +72,6 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
         );
         if (fallback && fallback !== type) {
           setType(fallback);
-<<<<<<< HEAD
           if (fallback === 'HALF_DAY') {
             const slot = nextHalfDaySlot(date);
             setDate(slot.date);
@@ -95,12 +82,6 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
         }
       }
     }, [availableBookingTypes, type, hours, date]);
-=======
-          if (fallback === 'HOURLY' && hours > 4) setHours(1);
-        }
-      }
-    }, [availableBookingTypes, type, hours]);
->>>>>>> 144d9a79b65bd13fd9a9a6deca4bbf5adbe32f32
   useEffect(() => {
     if (success) return;
     setQuote(null); setError('');
@@ -225,7 +206,6 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
           <optgroup label="Робочі столи">{choices.filter(w => w.type === 'DESK').map(w => <option key={w.id} value={w.id}>{displayWorkspace(w)}</option>)}</optgroup>
           {type === 'HOURLY' && choices.some(w => w.type === 'MEETING_ROOM') && <optgroup label="Переговорна">{choices.filter(w => w.type === 'MEETING_ROOM').map(w => <option key={w.id} value={w.id}>{displayWorkspace(w)}</option>)}</optgroup>}
         </select></label>
-<<<<<<< HEAD
                 <label>Формат<select disabled={busy || !availableBookingTypes.size} value={activeType ? type : ''} onChange={e => {
                           const nextType = e.target.value as BookingType;
                           setType(nextType);
@@ -233,23 +213,12 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
                             const slot = nextHalfDaySlot(date, now);
                             setDate(slot.date);
                             setStart(slot.start);
-=======
-                <label>Формат<select disabled={busy} value={type} onChange={e => {
-                          const nextType = e.target.value as BookingType;
-                          setType(nextType);
-                          if (nextType === 'HALF_DAY') {
-                            const firstValid = !bookingValidation(date, '09:00', 5, 'HALF_DAY', now) ? '09:00' : '14:00';
-                            setStart(firstValid);
->>>>>>> 144d9a79b65bd13fd9a9a6deca4bbf5adbe32f32
                             setHours(5);
                           } else if (nextType === 'HOURLY' && hours > 4) {
                             setHours(1);
                           }
                         }}>
-<<<<<<< HEAD
                           {!availableBookingTypes.size && <option value="">Немає доступних тарифів</option>}
-=======
->>>>>>> 144d9a79b65bd13fd9a9a6deca4bbf5adbe32f32
                           {availableBookingTypes.has('HOURLY') && <option value="HOURLY">Погодинний</option>}
                           {availableBookingTypes.has('HALF_DAY') && <option value="HALF_DAY">Півдня (5 год.)</option>}
                           {availableBookingTypes.has('DAILY') && <option value="DAILY">Повний день</option>}
@@ -282,22 +251,10 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
         {type === 'SUBSCRIPTION' && <p className="muted">Один календарний місяць. Наявність місця на весь період перевіряється під час оформлення.</p>}
                 {validation && <Alert>{validation}{(type === 'HOURLY' || type === 'HALF_DAY') && <> <button type="button" disabled={busy} className="text-button" onClick={() => {
                   if (type === 'HALF_DAY') {
-<<<<<<< HEAD
                     const slot = nextHalfDaySlot(date, now);
                     setDate(slot.date);
                     setStart(slot.start);
                     setHours(5);
-=======
-                    if (!bookingValidation(date, '14:00', 5, 'HALF_DAY', now)) {
-                      setStart('14:00');
-                      setHours(5);
-                    } else {
-                      const slot = nextBookingSlot();
-                      setDate(slot.date);
-                      setStart('09:00');
-                      setHours(5);
-                    }
->>>>>>> 144d9a79b65bd13fd9a9a6deca4bbf5adbe32f32
                   } else {
                     const slot = nextBookingSlot();
                     setDate(slot.date);
