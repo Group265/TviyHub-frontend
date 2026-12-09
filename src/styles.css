@@ -840,3 +840,18 @@ html, body {
   background: #fff2ea;
   box-shadow: 0 0 0 3px rgba(232, 106, 56, 0.2);
 }
+
+/* Fix iOS Safari date input overflow */
+input[type="date"] {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-inline-size: 0;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.booking-controls label {
+  min-width: 0;
+}
