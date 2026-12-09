@@ -8,14 +8,10 @@ export function galleryImageUrl(item: Pick<GalleryImageItem, 'id' | 'url'>): str
   if (item.url && /^https?:\/\//i.test(item.url)) return item.url;
   return `${API_BASE}/gallery/${item.id}/image`;
 }
-export const api = {
-  workspaces: () => request<Workspace[]>('/workspaces'),
-  tariffs: () => request<Tariff[]>('/tariffs'),
   export const api = {
     workspaces: () => request<Workspace[]>('/workspaces'),
     tariffs: () => request<Tariff[]>('/tariffs'),
     schedule: (signal?: AbortSignal) => request<HubScheduleDto>('/schedule', { signal }),
-    login: async (email: string, password: string) => { ...
   login: async (email: string, password: string) => { const tokens = await request<Tokens>('/auth/login', json('POST', { email, password })); storeTokens(tokens); },
   register: (data: { name: string; phone: string; email: string; password: string; confirmPassword: string }) => request<{ email: string; codeExpiresInSeconds: number }>('/auth/register', json('POST', data)),
   async verify(email: string, code: string) {
