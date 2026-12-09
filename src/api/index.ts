@@ -119,7 +119,7 @@ export const api = {
     form.append('file', file);
     if (caption?.trim()) form.append('caption', caption.trim());
     return request<GalleryImageItem>('/admin/gallery', { method: 'POST', body: form }, true);
-  },
+  }
   deleteGalleryImage: (id: number) =>
     request<void>(`/admin/gallery/${id}`, { method: 'DELETE' }, true),
-};
+}
