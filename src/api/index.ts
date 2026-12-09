@@ -1,6 +1,6 @@
 import { API_BASE, request, storeTokens } from './client';
 import type { FloorplanConfig } from '../floorplan';
-import type { AdminUser, Availability, Booking, BookingRequest, BookingType, ClosedDay, GalleryImageItem, HistoryItem, InPersonPaymentMethod, Page, Payment, StripeBatchSession, StripeSession, Subscription, Tariff, Tokens, User, Workspace, WorkspaceType } from './types';
+import type { AdminUser, Availability, Booking, BookingRequest, BookingType, ClosedDay, GalleryImageItem, HistoryItem, HubScheduleDto, InPersonPaymentMethod, Page, Payment, StripeBatchSession, StripeSession, Subscription, Tariff, Tokens, User, Workspace, WorkspaceType } from './types';
 export const HISTORY_PAGE_SIZE = 10;
 const UPCOMING_BATCH_SIZE = 100;
 const json = (method: string, data?: unknown): RequestInit => ({ method, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
@@ -11,6 +11,11 @@ export function galleryImageUrl(item: Pick<GalleryImageItem, 'id' | 'url'>): str
 export const api = {
   workspaces: () => request<Workspace[]>('/workspaces'),
   tariffs: () => request<Tariff[]>('/tariffs'),
+  export const api = {
+    workspaces: () => request<Workspace[]>('/workspaces'),
+    tariffs: () => request<Tariff[]>('/tariffs'),
+    schedule: (signal?: AbortSignal) => request<HubScheduleDto>('/schedule', { signal }),
+    login: async (email: string, password: string) => { ...
   login: async (email: string, password: string) => { const tokens = await request<Tokens>('/auth/login', json('POST', { email, password })); storeTokens(tokens); },
   register: (data: { name: string; phone: string; email: string; password: string; confirmPassword: string }) => request<{ email: string; codeExpiresInSeconds: number }>('/auth/register', json('POST', data)),
   async verify(email: string, code: string) {

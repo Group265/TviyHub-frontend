@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { api } from '../api';
 import { errorMessage, isBookingAvailabilityConflict, isUnconfirmedWrite } from '../api/errors';
 import type { BookingType, Tariff, User, Workspace } from '../api/types';
-import { bookingPayload, bookingPaymentWindow, bookingValidation, displayWorkspace, endTime, money, nextBookingSlot, nextHalfDaySlot, nextWorkingDay, paymentDeadlineText, statusText, venueDateTime, venueToday } from '../booking';
+import { bookingCloseTime, bookingMiddayTime, bookingOpenTime, bookingPayload, bookingPaymentWindow, bookingValidation, displayWorkspace, endTime, money, nextBookingSlot, nextHalfDaySlot, nextWorkingDay, paymentDeadlineText, statusText, venueDateTime, venueToday } from '../booking';
 import { getPaymentId, myBookingsPath, startCheckout } from '../checkout';
 import { Alert, Icon, Modal, ukrainianFormValidation } from './ui';
 import { useVenueClock } from '../useVenueClock';
@@ -92,7 +92,7 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
       setChecking(false);
       return () => controller.abort();
     }
-    Promise.all([api.price(payload, controller.signal), api.availability(date, type === 'DAILY' ? '09:00' : start, type === 'DAILY' ? '19:00' : endTime(start, hours), controller.signal)])
+    Promise.all([api.price(payload, controller.signal), api.availability(date, type === 'DAILY' ? bookingOpenTime : start, type === 'DAILY' ? bookingCloseTime : endTime(start, hours), controller.signal)])
       .then(([amount, map]) => {
         if (!controller.signal.aborted) {
           if (typeof amount !== 'number' || !Number.isFinite(amount)) {
@@ -140,7 +140,7 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
         }
         const booking = created[0];
         setSuccess(created.length === 1
-            ? `Бронювання №${booking.id}: ${displayWorkspace(workspace)}. ${date}, ${type === 'DAILY' ? '09:00–19:00' : type === 'HALF_DAY' ? `${start}–${endTime(start, 5)}` : `${start}–${endTime(start, hours)}`}. ${statusText(booking.status)}.`
+            ? `Бронювання №${booking.id}: ${displayWorkspace(workspace)}. ${date}, ${type === 'DAILY' ? `${bookingOpenTime}–${bookingCloseTime}` : type === 'HALF_DAY' ? `${start}–${endTime(start, 5)}` : `${start}–${endTime(start, hours)}`}. ${statusText(booking.status)}.`
             : `Створено бронювання №${created.map(item => item.id).join(', №')}.`);
       }
       setPayment(createdPayment);
@@ -236,16 +236,28 @@ export function BookingModal({ workspace: initialWorkspace, workspaces, user, ta
                         setHours(5);
                       }}
                     >
-                      <option value="09:00" disabled={!!bookingValidation(date, '09:00', 5, 'HALF_DAY', now)}>
-                        Перша половина дня (09:00 – 14:00)
+                      <option value={bookingOpenTime} disabled={!!bookingValidation(date, bookingOpenTime, 5, 'HALF_DAY', now)}>
+                        Перша половина дня ({bookingOpenTime} – {bookingMiddayTime})
                       </option>
-                      <option value="14:00" disabled={!!bookingValidation(date, '14:00', 5, 'HALF_DAY', now)}>
-                        Друга половина дня (14:00 – 19:00)
+                      <option value={bookingMiddayTime} disabled={!!bookingValidation(date, bookingMiddayTime, 5, 'HALF_DAY', now)}>
+                        Друга половина дня ({bookingMiddayTime} – {bookingCloseTime})
                       </option>
                     </select>
                   </label>
                 )}
-        {type === 'HOURLY' && <div className="form-row"><label>Початок<select disabled={busy} value={start} onChange={e => setStart(e.target.value)}>{Array.from({ length: 10 }, (_, i) => `${String(i + 9).padStart(2, '0')}:00`).map(t => <option key={t} disabled={!!bookingValidation(date, t, 1, 'HOURLY', now)}>{t}</option>)}</select></label><label>Тривалість<select disabled={busy} value={hours} onChange={e => setHours(Number(e.target.value))}>{[1, 2, 3, 4].map(h => <option key={h} value={h} disabled={!!bookingValidation(date, start, h, 'HOURLY', now)}>{h} год.</option>)}</select></label></div>}
+                {type === 'HOURLY' && (
+                  <div className="form-row">
+                    <label>Початок<select disabled={busy} value={start} onChange={e => setStart(e.target.value)}>
+                      {Array.from(
+                        { length: Math.max(1, Number(bookingCloseTime.slice(0, 2)) - Number(bookingOpenTime.slice(0, 2))) },
+                        (_, i) => `${String(i + Number(bookingOpenTime.slice(0, 2))).padStart(2, '0')}:00`,
+                      ).map(t => <option key={t} disabled={!!bookingValidation(date, t, 1, 'HOURLY', now)}>{t}</option>)}
+                    </select></label>
+                    <label>Тривалість<select disabled={busy} value={hours} onChange={e => setHours(Number(e.target.value))}>
+                      {[1, 2, 3, 4].map(h => <option key={h} value={h} disabled={!!bookingValidation(date, start, h, 'HOURLY', now)}>{h} год.</option>)}
+                    </select></label>
+                  </div>
+                )}
         <div className="form-row"><label>Ім’я<input value={user.name} readOnly /></label><label>Номер телефону<input value={user.phone || 'Не вказано'} readOnly /></label></div>
         {workspace?.type === 'MEETING_ROOM' && <p className="muted">Переговорна кімната доступна лише для погодинного бронювання.</p>}
         {type === 'SUBSCRIPTION' && <p className="muted">Один календарний місяць. Наявність місця на весь період перевіряється під час оформлення.</p>}

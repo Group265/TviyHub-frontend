@@ -1,4 +1,4 @@
-import type { BookingRequest, BookingType, HistoryItem, Subscription, User, Workspace } from './api/types';
+import type { BookingRequest, BookingType, HistoryItem, HubScheduleDto, Subscription, User, Workspace } from './api/types';
 
 // A local date in the venue's timezone. Avoid toISOString(), which can change the day.
 export function venueToday(now = new Date()): string {
@@ -6,7 +6,6 @@ export function venueToday(now = new Date()): string {
   const get = (type: string) => parts.find(p => p.type === type)?.value;
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
-export function isWeekend(date: string): boolean { const day = new Date(`${date}T12:00:00Z`).getUTCDay(); return day === 0 || day === 6; }
 export function nextWorkingDay(date = venueToday()): string {
   let result = date;
   while (isWeekend(result)) { const d = new Date(`${result}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); result = d.toISOString().slice(0,10); }
@@ -16,8 +15,32 @@ export const endTime = (start: string, hours: number) => `${String(Number(start.
 export function venueTime(now = new Date()): string {
   return new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(now);
 }
-export const bookingOpenTime = '09:00';
-export const bookingCloseTime = '19:00';
+const DAY_INDEX: Record<string, number> = {
+  SUNDAY: 0, MONDAY: 1, TUESDAY: 2, WEDNESDAY: 3, THURSDAY: 4, FRIDAY: 5, SATURDAY: 6,
+};
+
+export let bookingOpenTime = '09:00';
+export let bookingMiddayTime = '14:00';
+export let bookingCloseTime = '19:00';
+let closedWeekdays = new Set<number>([0, 6]);
+
+export function applyHubSchedule(schedule: Partial<HubScheduleDto> | null | undefined) {
+  if (!schedule) return;
+  if (schedule.openTime) bookingOpenTime = schedule.openTime.slice(0, 5);
+  if (schedule.middayTime) bookingMiddayTime = schedule.middayTime.slice(0, 5);
+  if (schedule.closeTime) bookingCloseTime = schedule.closeTime.slice(0, 5);
+  if (Array.isArray(schedule.closedDaysOfWeek)) {
+    closedWeekdays = new Set(
+      schedule.closedDaysOfWeek.map(d => DAY_INDEX[d]).filter((n): n is number => n !== undefined),
+    );
+  }
+}
+
+export function isWeekend(date: string): boolean {
+  const day = new Date(`${date}T12:00:00Z`).getUTCDay();
+  return closedWeekdays.has(day);
+}
+
 type BookingSchedule = Pick<HistoryItem, 'bookingDate' | 'startTime' | 'endTime' | 'status'>;
 
 export function venueDateTime(now = new Date()): string {
@@ -124,29 +147,43 @@ function followingDay(date: string): string {
 }
 export function nextBookingSlot(now = new Date()): { date: string; start: string } {
   const today = venueToday(now);
-  const hour = Math.max(9, Number(venueTime(now).slice(0,2)) + 1);
-  if (isWeekend(today) || hour > 18) return { date: nextWorkingDay(isWeekend(today) ? today : followingDay(today)), start: '09:00' };
-  return { date: today, start: `${String(hour).padStart(2,'0')}:00` };
+  const openHour = Number(bookingOpenTime.slice(0, 2));
+  const closeHour = Number(bookingCloseTime.slice(0, 2));
+  const hour = Math.max(openHour, Number(venueTime(now).slice(0, 2)) + 1);
+  if (isWeekend(today) || hour >= closeHour) {
+    return { date: nextWorkingDay(isWeekend(today) ? today : followingDay(today)), start: bookingOpenTime };
+  }
+  return { date: today, start: `${String(hour).padStart(2, '0')}:00` };
 }
+
 // Half-day bookings always start at one of the two fixed shifts.
 export function nextHalfDaySlot(date = venueToday(), now = new Date()): { date: string; start: string } {
   const today = venueToday(now);
   const chosen = /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date + 'T12:00:00Z')) && date >= today ? date : today;
   const working = nextWorkingDay(chosen);
-  if (!bookingValidation(working, '09:00', 5, 'HALF_DAY', now)) return { date: working, start: '09:00' };
-  if (!bookingValidation(working, '14:00', 5, 'HALF_DAY', now)) return { date: working, start: '14:00' };
-  return { date: nextWorkingDay(followingDay(working)), start: '09:00' };
+  if (!bookingValidation(working, bookingOpenTime, 5, 'HALF_DAY', now)) return { date: working, start: bookingOpenTime };
+  if (!bookingValidation(working, bookingMiddayTime, 5, 'HALF_DAY', now)) return { date: working, start: bookingMiddayTime };
+  return { date: nextWorkingDay(followingDay(working)), start: bookingOpenTime };
 }
+
 export function bookingValidation(date: string, start: string, hours: number, type: BookingType, now = new Date()): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T12:00:00Z`))) return 'Оберіть дату.';
   if (date < venueToday(now)) return 'Оберіть сьогоднішню або майбутню дату.';
   if (type === 'SUBSCRIPTION') return null;
   if (isWeekend(date)) return 'Бронювання на вихідних недоступне. Оберіть будній день.';
-  if (type === 'HALF_DAY' && !((start === '09:00' || start === '14:00') && hours === 5)) {
-    return 'Оберіть першу (09:00–14:00) або другу (14:00–19:00) половину дня.';
+  const openHour = Number(bookingOpenTime.slice(0, 2));
+  const closeHour = Number(bookingCloseTime.slice(0, 2));
+  if (type === 'HALF_DAY' && !((start === bookingOpenTime || start === bookingMiddayTime) && hours === 5)) {
+    return `Оберіть першу (${bookingOpenTime}–${bookingMiddayTime}) або другу (${bookingMiddayTime}–${bookingCloseTime}) половину дня.`;
   }
-  if (type === 'HOURLY' && (!/^\d{2}:00$/.test(start) || hours < 1 || hours > 4 || !Number.isInteger(hours) || Number(start.slice(0,2)) < 9 || Number(start.slice(0,2)) + hours > 19)) return 'Оберіть від 1 до 4 годин у межах 09:00–19:00.';
-  if (date === venueToday(now) && (type === 'DAILY' ? '09:00:00' : `${start}:00`) <= venueTime(now)) return type === 'DAILY' ? 'Повний день починається о 09:00. Оберіть майбутній день або погодинне бронювання.' : 'Цей час уже минув або розпочався. Оберіть майбутню годину за Київським часом.';
+  if (type === 'HOURLY' && (!/^\d{2}:00$/.test(start) || hours < 1 || hours > 4 || !Number.isInteger(hours) || Number(start.slice(0, 2)) < openHour || Number(start.slice(0, 2)) + hours > closeHour)) {
+    return `Оберіть від 1 до 4 годин у межах ${bookingOpenTime}–${bookingCloseTime}.`;
+  }
+  if (date === venueToday(now) && (type === 'DAILY' ? `${bookingOpenTime}:00` : `${start}:00`) <= venueTime(now)) {
+    return type === 'DAILY'
+      ? `Повний день починається о ${bookingOpenTime}. Оберіть майбутній день або погодинне бронювання.`
+      : 'Цей час уже минув або розпочався. Оберіть майбутню годину за Київським часом.';
+  }
   return null;
 }
 export function bookingPayload(workspaceId: number, type: 'HOURLY' | 'HALF_DAY' | 'DAILY', date: string, start: string, hours: number): BookingRequest {

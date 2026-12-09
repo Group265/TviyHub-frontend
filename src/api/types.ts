@@ -30,3 +30,9 @@ export interface GalleryImageItem {
   url?: string;
   createdAt: string;
 }
+export interface HubScheduleDto {
+  openTime: string;
+  middayTime: string;
+  closeTime: string;
+  closedDaysOfWeek: string[];
+}
